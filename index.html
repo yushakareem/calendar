@@ -34,6 +34,10 @@
       <span id="mode-label"></span>
       <button type="button" id="leave">Exit</button>
     </div>
+    <div id="notice" hidden>
+      <span id="notice-text" role="status"></span>
+      <button type="button" id="notice-ok">OK</button>
+    </div>
     <div id="controls" hidden>
       <button type="button" id="add" aria-label="Add event" title="Add event">+</button>
       <button type="button" id="today">Today</button>
@@ -45,10 +49,22 @@
         <button type="button" id="enter-guest" class="primary">Guest</button>
         <p class="note">A demo with invented events. Changes are not kept.</p>
         <button type="button" id="enter-family" aria-describedby="family-note" aria-controls="family-step" aria-expanded="false">Yusha Family</button>
-        <p class="note" id="family-note">Not available yet</p>
-        <section id="family-step" aria-live="polite" hidden>
-          <p>Yusha Family is not available yet. Choose Guest to try the calendar.</p>
+        <p class="note" id="family-note">For the family, with the shared password.</p>
+        <section id="family-step" aria-label="Yusha Family" hidden>
+          <p id="family-message" role="status" hidden></p>
+          <form id="unlock-form" method="post" novalidate hidden>
+            <!-- Gives password managers a name to file the password under. -->
+            <input type="text" name="username" autocomplete="username" value="Yusha Family" readonly hidden />
+            <label for="family-password">Password</label>
+            <input type="password" id="family-password" name="password" autocomplete="current-password"
+              autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="unlock-error" />
+            <label class="check"><input type="checkbox" id="show-password" /> Show password</label>
+            <label class="check"><input type="checkbox" id="remember-me" /> Remember me for 30 days</label>
+            <p class="field-error" id="unlock-error" role="alert" hidden></p>
+            <button type="submit" id="unlock" class="primary">Unlock</button>
+          </form>
         </section>
+        <p class="field-error" id="entrance-warning" role="alert" hidden></p>
       </div>
     </main>
 

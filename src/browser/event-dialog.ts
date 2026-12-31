@@ -12,6 +12,8 @@ export interface EventDialog {
   openAdd(store: EventStore, startDate: string): void;
   /** `row` as the store listed it. */
   openEdit(store: EventStore, row: EventRow): void;
+  /** Closes it and drops the store and everything that was in the form. */
+  forget(): void;
   readonly isOpen: boolean;
   /** When it last closed, on the clock of performance.now(). */
   readonly closedAt: number;
@@ -50,7 +52,7 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     input(name).max = `${range.lastYear}-12-31`;
   }
 
-  let store: EventStore;
+  let store: EventStore | undefined;
   /** The row being edited, as last seen; absent while adding. */
   let seen: EventRow | undefined;
   /** The id of the event being added, the same for every retry. */
@@ -211,11 +213,11 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
   }
 
   async function add(values: EventValues): Promise<SaveResult> {
-    const result = await store.add(values, addId);
+    const result = await store!.add(values, addId);
     if (!result.ok || !result.duplicate) return result;
     // An earlier try did arrive. Make it say what the form says now.
     const same = COLUMNS.every((c) => c === 'id' || (result.row[c] ?? '') === (values[c] ?? ''));
-    return same ? result : store.edit(result.row, values);
+    return same ? result : store!.edit(result.row, values);
   }
 
   form.addEventListener('submit', (event) => {
@@ -233,7 +235,7 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     if (!checked.ok || Object.keys(errors).length) return;
     const { values } = checked;
     const row = seen;
-    void change('save', () => (row ? store.edit(row, values) : add(values)));
+    void change('save', () => (row ? store!.edit(row, values) : add(values)));
   });
 
   form.addEventListener('input', (event) => {
@@ -259,7 +261,7 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
   });
   confirmRemove.addEventListener('click', () => {
     const row = seen;
-    if (state === 'confirm-delete' && row) void change('delete', () => store.delete(row));
+    if (state === 'confirm-delete' && row) void change('delete', () => store!.delete(row));
   });
   showCurrent.addEventListener('click', () => {
     if (seen) fill(formFromRow(seen));
@@ -301,6 +303,12 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
   return {
     openAdd: (next, startDate) => open(next, undefined, emptyForm(startDate)),
     openEdit: (next, row) => open(next, row, formFromRow(row)),
+    forget() {
+      if (dialog.open) close();
+      store = seen = opener = undefined;
+      initial = '';
+      form.reset();
+    },
     get isOpen() {
       return dialog.open;
     },
