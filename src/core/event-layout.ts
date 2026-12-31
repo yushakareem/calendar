@@ -386,7 +386,7 @@ export function layoutMonthEvents(
     }
   }
 
-  if (viewport && share > 0) keepTitlesInSight(pieces, share);
+  if (viewport) keepTitlesInSight(pieces);
   return { pieces, more, hidden, timelines };
 
   /** A timed event's block among the hours, with its text. */
@@ -434,11 +434,10 @@ function keepInSight({ rect, title, detail }: EventPiece, left: number, top: num
 }
 
 /** Titles of pieces that start off the left of the screen move onto it. */
-function keepTitlesInSight(pieces: EventPiece[], share: number): void {
+function keepTitlesInSight(pieces: EventPiece[]): void {
   for (const { rect, title, detail } of pieces) {
     if (!title || title.x >= 4) continue;
-    const x = Math.max(title.x, Math.min(4, rect.x + rect.width - 40));
-    const moved = (x - title.x) * share;
+    const moved = Math.max(Math.min(4, rect.x + rect.width - 40) - title.x, 0);
     title.x += moved;
     if (detail) detail.x += moved;
   }
