@@ -1,6 +1,10 @@
 /**
  * Where a month's events go, in screen pixels.
  *
+ * Zoomed far in, a day's events move to their hours (see timeline.ts). The rows
+ * stop changing where that change starts, and each event is drawn part of the way
+ * from its row to its hour, so nothing jumps or vanishes.
+ *
  * Every day cell has a date band at the top and, below it, numbered rows of one
  * line each. Multi-day bars take the same row in every cell of a week; a day's
  * other events fill the rows the bars leave. Sizes follow the size on screen:
@@ -8,7 +12,20 @@
  */
 import { type CalendarDate, dayNumber } from './dates';
 import type { CalendarEvent, EventColour } from './events';
-import type { Point, Rect } from './view';
+import {
+  SHORTEST_BLOCK,
+  TIMELINE_FROM,
+  type Timeline,
+  dayColumn,
+  lerp,
+  lerpRect,
+  placeSideBySide,
+  ramp,
+  slotRect,
+  timelineOf,
+  timelineShare,
+} from './timeline';
+import { type Point, type Rect, type Viewport, isOnScreen } from './view';
 
 /** Left-aligned text, vertically centred on y. Drawing shortens it to fit its piece. */
 export interface PieceText extends Point {
@@ -27,6 +44,8 @@ export interface EventPiece {
   title?: PieceText;
   /** A second line with the time, where there is room for one. */
   detail?: PieceText;
+  /** Below 1 while an event that had no room fades in; absent otherwise. */
+  opacity?: number;
   /** The event goes on beyond this edge. */
   continuesBefore: boolean;
   continuesAfter: boolean;
@@ -38,14 +57,24 @@ export interface LayoutDay {
   inMonth: boolean;
 }
 
-export interface MonthEvents {
-  pieces: EventPiece[];
-  /** For each of the month's cells, how many of its events have no room. */
-  hidden: number[];
+/** "+3 more", in the last row of a cell that cannot show all its events. */
+export interface MoreLabel {
+  rect: Rect;
+  text: string;
+  size: number;
+  /** 0 where the words are too small to read and a plain mark stands for them. */
+  textOpacity: number;
+  opacity: number;
 }
 
-/** 0 up to `from`, 1 from `to`, and a straight line between. */
-const ramp = (value: number, from: number, to: number) => Math.min(Math.max((value - from) / (to - from), 0), 1);
+export interface MonthEvents {
+  pieces: EventPiece[];
+  more: MoreLabel[];
+  /** For each of the month's cells, how many of its events have no room. */
+  hidden: number[];
+  /** For each cell, its hours, once they start to show. Only for cells on screen. */
+  timelines: (Timeline | undefined)[];
+}
 
 /** The size of a date number, and of the square in the cell's corner that holds it. */
 export function dateBand(scale: number): { numberSize: number; size: number } {
@@ -94,11 +123,22 @@ function span(event: CalendarEvent): Span {
   return { event, first, last: first + (duration ? Math.floor((startTime + duration - 1) / 1440) : 0) };
 }
 
+/** Spans are worked out once for a list of events, however many months use it. */
+const spansOf = new WeakMap<readonly CalendarEvent[], Span[]>();
+
+function spansFor(events: readonly CalendarEvent[]): Span[] {
+  let spans = spansOf.get(events);
+  if (!spans) spansOf.set(events, (spans = events.map(span)));
+  return spans;
+}
+
 /** An event's part in one cell, when it is not a multi-day bar. */
 interface DayItem {
   event: CalendarEvent;
   /** Minutes after midnight at which this day's part starts; -1 for all-day. */
   from: number;
+  /** Minutes after midnight at which it ends, at most 24 hours. */
+  to: number;
   detail?: string;
   continuesBefore: boolean;
   continuesAfter: boolean;
@@ -107,7 +147,7 @@ interface DayItem {
 function dayItem({ event, first, last }: Span, day: number): DayItem | undefined {
   if (day < first || day > last) return undefined;
   const { startTime, duration = 0 } = event;
-  if (startTime === undefined) return { event, from: -1, continuesBefore: false, continuesAfter: false };
+  if (startTime === undefined) return { event, from: -1, to: -1, continuesBefore: false, continuesAfter: false };
   const offset = day - first;
   const end = startTime + duration;
   const continuesBefore = offset > 0;
@@ -115,21 +155,34 @@ function dayItem({ event, first, last }: Span, day: number): DayItem | undefined
   let detail: string;
   if (!continuesBefore) detail = duration ? `${clock(startTime)} · ${length(duration)}` : clock(startTime);
   else detail = continuesAfter ? 'all day' : `until ${clock(end - offset * 1440)}`;
-  return { event, from: continuesBefore ? 0 : startTime, detail, continuesBefore, continuesAfter };
+  const from = continuesBefore ? 0 : startTime;
+  const to = Math.min(end - offset * 1440 + (duration ? 0 : SHORTEST_BLOCK), 1440);
+  return { event, from, to, detail, continuesBefore, continuesAfter };
 }
 
 const byName = (a: CalendarEvent, b: CalendarEvent) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
-/** `days` are the month's six weeks of cells, Monday first. */
-export function layoutMonthEvents(days: LayoutDay[], events: readonly CalendarEvent[], scale: number): MonthEvents {
+/**
+ * `days` are the month's six weeks of cells, Monday first. With a `viewport`, the
+ * hours keep to the screen, and are only worked out for days that are on it.
+ */
+export function layoutMonthEvents(
+  days: LayoutDay[],
+  events: readonly CalendarEvent[],
+  scale: number,
+  viewport?: Viewport,
+): MonthEvents {
   const size = metrics(scale);
+  const share = timelineShare(days[0].rect.height);
+  const timelines: (Timeline | undefined)[] = days.map(() => undefined);
   const pieces: EventPiece[] = [];
   const hidden = days.map(() => 0);
+  const more: MoreLabel[] = [];
 
-  const spans = events.map(span);
+  const spans = spansFor(events);
   // Only multi-day events with an end date are bars.
   const bars = spans.filter(({ event, first, last }) => event.end && last > first);
-  const others = spans.filter((s) => !bars.includes(s));
+  const others = spans.filter(({ event, first, last }) => !(event.end && last > first));
   // Earlier bars go on top, and of two starting together the longer one.
   bars.sort((a, b) => a.first - b.first || b.last - a.last || byName(a.event, b.event));
 
@@ -160,43 +213,68 @@ export function layoutMonthEvents(days: LayoutDay[], events: readonly CalendarEv
 
   for (let start = 0; start < days.length; start += 7) {
     const week = days.slice(start, start + 7);
-    const cellHeight = week[0].rect.height;
+    // Rows are set for the height at which the change to hours starts.
+    const cellHeight = Math.min(week[0].rect.height, TIMELINE_FROM);
     const areaHeight = cellHeight - size.bandHeight - size.bottomPad;
     const rows = Math.max(Math.floor((areaHeight - size.line) / size.pitch) + 1, 0);
     const top = (row: number) => week[0].rect.y + size.bandHeight + row * size.pitch;
 
-    // The rows that bars take in each of the week's cells, shown or not.
-    const taken = week.map(() => new Set<number>());
     const ownDays = week.flatMap((day, column) => (day.inMonth ? [{ day, column, number: dayNumber(day.date) }] : []));
     if (ownDays.length === 0) continue;
     const firstDay = ownDays[0];
     const lastDay = ownDays[ownDays.length - 1];
+    const thisWeek = others.filter((s) => s.first <= lastDay.number && s.last >= firstDay.number);
+    const itemsIn = week.map(({ date }) =>
+      thisWeek.flatMap((s) => dayItem(s, dayNumber(date)) ?? []).sort((a, b) => a.from - b.from || byName(a.event, b.event)),
+    );
 
-    for (const { event, first, last } of bars) {
-      if (last < firstDay.number || first > lastDay.number) continue;
-      const from = ownDays.find((d) => d.number >= first)!;
-      const to = ownDays.filter((d) => d.number <= last).at(-1)!;
+    // Each bar keeps one row right across the week, shown or not.
+    const taken = week.map(() => new Set<number>());
+    const weekBars = bars.flatMap((bar) => {
+      if (bar.last < firstDay.number || bar.first > lastDay.number) return [];
+      const from = ownDays.find((d) => d.number >= bar.first)!;
+      const to = ownDays.filter((d) => d.number <= bar.last).at(-1)!;
       const columns = taken.slice(from.column, to.column + 1);
       let row = 0;
       while (columns.some((cell) => cell.has(row))) row++;
       for (const cell of columns) cell.add(row);
-      if (row < rows) {
-        const continues = { continuesBefore: from.number > first, continuesAfter: to.number < last };
-        pieces.push(piece(event, from.day.rect, to.day.rect, { top: top(row), extra: 0 }, continues));
-      } else {
-        for (let column = from.column; column <= to.column; column++) hidden[start + column]++;
+      return [{ ...bar, row, from: from.column, to: to.column }];
+    });
+    const barsOn = (column: number) => weekBars.filter((bar) => bar.from <= column && column <= bar.to);
+
+    // A day that cannot show everything gives up its last row to "+N more".
+    const limits = week.map(() => rows);
+    for (const { column } of ownDays) {
+      const here = barsOn(column);
+      const free = rows - here.filter((bar) => bar.row < rows).length;
+      const crowded = here.some((bar) => bar.row >= rows) || itemsIn[column].length > free;
+      if (crowded) limits[column] = Math.max(rows - 1, 0);
+    }
+
+    // A bar breaks off where its row is given to "+N more", and takes up again after.
+    for (const { event, first, last, row, from, to } of weekBars) {
+      let open: number | undefined;
+      for (let column = from; column <= to + 1; column++) {
+        const shows = column <= to && row < limits[column];
+        if (shows) open ??= column;
+        else if (open !== undefined) {
+          const continues = {
+            continuesBefore: dayNumber(week[open].date) > first,
+            continuesAfter: dayNumber(week[column - 1].date) < last,
+          };
+          pieces.push(piece(event, week[open].rect, week[column - 1].rect, { top: top(row), extra: 0 }, continues));
+          open = undefined;
+        }
       }
     }
 
-    const thisWeek = others.filter((s) => s.first <= lastDay.number && s.last >= firstDay.number);
     for (const { day, column, number } of ownDays) {
-      const items = thisWeek
-        .flatMap((s) => dayItem(s, number) ?? [])
-        .sort((a, b) => a.from - b.from || byName(a.event, b.event));
-      if (items.length === 0) continue;
-
-      const free = Array.from({ length: rows }, (_, row) => row).filter((row) => !taken[column].has(row));
-      const lowestBar = Math.max(-1, ...[...taken[column]].filter((row) => row < rows));
+      const items = itemsIn[column];
+      const limit = limits[column];
+      const barRows = barsOn(column).map((bar) => bar.row);
+      const shownBarRows = barRows.filter((row) => row < limit);
+      const free = Array.from({ length: limit }, (_, row) => row).filter((row) => !taken[column].has(row));
+      const lowestBar = Math.max(-1, ...shownBarRows);
       const allDay = items.filter((item) => item.from < 0);
       const timed = items.filter((item) => item.from >= 0);
 
@@ -212,7 +290,18 @@ export function layoutMonthEvents(days: LayoutDay[], events: readonly CalendarEv
         ...allDay.slice(0, free.length).map((item, i) => ({ item, row: free[i] })),
         ...timed.slice(0, needed).map((item, i) => ({ item, row: timedRows[i] })),
       ];
-      hidden[start + column] += items.length - placed.length;
+      hidden[start + column] = barRows.length - shownBarRows.length + items.length - placed.length;
+      const label: MoreLabel | undefined =
+        hidden[start + column] && rows
+          ? {
+              rect: { x: day.rect.x + size.inset, y: top(rows - 1), width: day.rect.width - 2 * size.inset, height: size.line },
+              text: `+${hidden[start + column]} more`,
+              size: size.textSize,
+              textOpacity: size.titleOpacity,
+              opacity: 1,
+            }
+          : undefined;
+      if (label) more.push(label);
 
       // Spare height is shared out as second lines, but not while any event is
       // hidden: the next one to appear will need the room.
@@ -223,12 +312,134 @@ export function layoutMonthEvents(days: LayoutDay[], events: readonly CalendarEv
         hidden[start + column] || !roomy ? 0 : Math.min(size.fullDetail * size.detailGate, Math.max(spare, 0) / roomy);
 
       let grown = 0;
+      // By event, not by id: a row copied in the sheet repeats its id.
+      const inRows = new Map<CalendarEvent, EventPiece>();
       for (const { item, row } of placed) {
         const grows = item.detail && row > lowestBar ? extra : 0;
-        pieces.push(piece(item.event, day.rect, day.rect, { top: top(row) + grown, extra: grows }, item, item.detail));
+        const shape = piece(item.event, day.rect, day.rect, { top: top(row) + grown, extra: grows }, item, item.detail);
+        inRows.set(item.event, shape);
+        pieces.push(shape);
         grown += grows;
       }
+
+      if (share === 0 || (viewport && !isOnScreen(day.rect, viewport))) continue;
+
+      // All-day events and bars stay in their rows, above the hours. Those that
+      // had no room there fade in, in the rows that timed events leave.
+      const used = new Set([...shownBarRows, ...placed.filter(({ item }) => item.from < 0).map(({ row }) => row)]);
+      const waiting = [
+        ...barsOn(column)
+          .filter((bar) => bar.row >= limit)
+          .map(({ event, first, last }) => ({ event, continuesBefore: number > first, continuesAfter: number < last })),
+        ...allDay.filter((item) => !inRows.has(item.event)),
+      ];
+      let spareRows = Array.from({ length: rows }, (_, row) => row).filter((row) => !used.has(row));
+      let overflow = 0;
+      if (waiting.length > spareRows.length) {
+        spareRows = spareRows.filter((row) => row < rows - 1);
+        overflow = waiting.length - spareRows.length;
+        used.add(rows - 1);
+      }
+      waiting.slice(0, spareRows.length).forEach((item, i) => {
+        used.add(spareRows[i]);
+        const shape = piece(item.event, day.rect, day.rect, { top: top(spareRows[i]), extra: 0 }, item);
+        pieces.push({ ...shape, opacity: share });
+        inRows.set(item.event, pieces[pieces.length - 1]);
+      });
+
+      const allDayBottom = day.rect.y + size.bandHeight + (used.size ? Math.max(...used) + 1 : 0) * size.pitch;
+      const timeline = timelineOf(day.rect, allDayBottom, share, viewport);
+      timelines[start + column] = timeline;
+      const { left, width } = dayColumn(day.rect, viewport);
+      const inColumn = (rect: Rect): Rect =>
+        lerpRect(rect, { ...rect, x: left + size.inset, width: width - 2 * size.inset }, share);
+
+      // Single-day all-day events keep across the screen, like the hours.
+      for (const item of allDay) {
+        const shape = inRows.get(item.event);
+        if (!shape) continue;
+        const rect = inColumn(shape.rect);
+        if (shape.title) shape.title.x += rect.x - shape.rect.x;
+        shape.rect = rect;
+      }
+      if (label) {
+        label.rect = inColumn(label.rect);
+        // With more all-day events than rows the label stays, counting those alone.
+        if (!overflow) label.opacity = 1 - share;
+        else if (share >= 0.5) label.text = `+${overflow} more`;
+      }
+
+      // While the top of a long event is above the date heading, its text moves down.
+      const headingTop = Math.min(Math.max(day.rect.y, 0), day.rect.y + day.rect.height - size.bandHeight);
+      const headingBottom = viewport ? headingTop + size.bandHeight : -Infinity;
+      const slots = placeSideBySide(timed);
+      timed.forEach((item, i) => {
+        const target = inHours(item, slotRect(timeline, slots[i], size.inset));
+        const labelsEnd = viewport ? timeline.labelLeft + timeline.gutter : -Infinity;
+        keepInSight(target, labelsEnd + 4, headingBottom);
+        const current = inRows.get(item.event);
+        if (current) Object.assign(current, between(current, target, share));
+        else pieces.push({ ...between(target, target, share), opacity: share });
+      });
+
+      if (share >= 0.5) hidden[start + column] = overflow;
     }
   }
-  return { pieces, hidden };
+
+  if (viewport && share > 0) keepTitlesInSight(pieces, share);
+  return { pieces, more, hidden, timelines };
+
+  /** A timed event's block among the hours, with its text. */
+  function inHours(item: DayItem, rect: Rect): EventPiece {
+    const textSize = Math.min(Math.max(rect.height * 0.75, 8), 13);
+    const x = rect.x + 4;
+    const { continuesBefore, continuesAfter, event } = item;
+    return {
+      eventId: event.id,
+      colour: event.color,
+      rect,
+      continuesBefore,
+      continuesAfter,
+      title: { text: event.title, x, y: rect.y + Math.min(rect.height, 18) / 2, size: textSize, opacity: 1 },
+      detail: { text: item.detail!, x, y: rect.y + 23, size: textSize * 0.9, opacity: ramp(rect.height, 27, 30) },
+    };
+  }
+}
+
+/** The piece `t` of the way from its row to its hours. */
+function between(row: EventPiece, hours: EventPiece, t: number): EventPiece {
+  const text = (a: PieceText | undefined, b: PieceText): PieceText => ({
+    text: b.text,
+    x: lerp(a?.x ?? b.x, b.x, t),
+    y: lerp(a?.y ?? b.y, b.y, t),
+    size: lerp(a?.size ?? b.size, b.size, t),
+    opacity: lerp(a?.opacity ?? 0, b.opacity, t),
+  });
+  const shape: EventPiece = { ...row, rect: lerpRect(row.rect, hours.rect, t), title: text(row.title, hours.title!) };
+  const detail = text(row.detail, hours.detail!);
+  // Set even when gone, so that copying this piece over the row's clears it.
+  shape.detail = detail.opacity > 0 ? detail : undefined;
+  return shape;
+}
+
+/** Moves a block's text clear of the hour labels and the date, as far as the block allows. */
+function keepInSight({ rect, title, detail }: EventPiece, left: number, top: number): void {
+  const half = Math.min(rect.height, 18) / 2;
+  const right = Math.max(Math.min(left, rect.x + rect.width - 40) - title!.x, 0);
+  const down = Math.max(Math.min(top + half, rect.y + rect.height - half) - title!.y, 0);
+  for (const text of [title!, detail!]) {
+    text.x += right;
+    text.y += down;
+  }
+}
+
+/** Titles of pieces that start off the left of the screen move onto it. */
+function keepTitlesInSight(pieces: EventPiece[], share: number): void {
+  for (const { rect, title, detail } of pieces) {
+    if (!title || title.x >= 4) continue;
+    const x = Math.max(title.x, Math.min(4, rect.x + rect.width - 40));
+    const moved = (x - title.x) * share;
+    title.x += moved;
+    if (detail) detail.x += moved;
+  }
 }

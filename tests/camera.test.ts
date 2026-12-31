@@ -52,14 +52,15 @@ describe('zooming and dragging', () => {
 });
 
 describe('limits', () => {
-  it.each([laptop, phone])('lets one day fill a $width x $height screen, and no closer', (viewport) => {
+  // A narrow phone goes further, so that the hours have room.
+  it.each([laptop, phone])('lets one day fill a $width x $height screen, and shows its hours', (viewport) => {
     const c = camera(viewport);
     const middle = { x: viewport.width / 2, y: viewport.height / 2 };
     c.pinch(middle, middle, 1e6);
     const [day] = scene(c.view).months[0].days;
     expect(day.rect.width).toBeGreaterThanOrEqual(viewport.width - 0.001);
     expect(day.rect.height).toBeGreaterThanOrEqual(viewport.height - 0.001);
-    expect(Math.min(day.rect.width - viewport.width, day.rect.height - viewport.height)).toBeCloseTo(0);
+    expect(c.view.scale).toBeCloseTo(Math.max(viewport.width / 32, 30));
   });
 
   it.each([laptop, phone])('zooms out no further than the whole range on $width x $height', (viewport) => {

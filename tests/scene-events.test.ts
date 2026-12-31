@@ -235,7 +235,8 @@ describe('crowded days', () => {
     );
     const month = show(bars, YEAR).month(2027, 1);
     const counts = [11, 12, 13, 14].map((day) => month.days.find((d) => d.inMonth && d.date.day === day)!.hidden);
-    expect(counts).toEqual([3, 3, 3, 0]);
+    // The third row holds "+4 more".
+    expect(counts).toEqual([4, 4, 4, 0]);
   });
 });
 

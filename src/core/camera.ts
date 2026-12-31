@@ -7,6 +7,8 @@ import { type Point, type Rect, type View, type Viewport, fitRect, viewBetween }
 
 const RANGE_MARGIN = 8;
 const MONTH_MARGIN = 8;
+/** At least this many pixels per world unit at the deepest zoom, so that hours have room. */
+const HOURS_SCALE = 30;
 /** How long a move to a month takes, in milliseconds. */
 const FLIGHT_TIME = 450;
 /** The time in which the wheel zoom covers about two thirds of what is left. */
@@ -28,8 +30,8 @@ function limitsFor(range: YearRange, viewport: Viewport): Limits {
   const bounds = { ...whole, y: first.y, height: whole.y + whole.height - first.y };
   const day = dayCell(first, 0);
   const minScale = fitRect(whole, viewport, RANGE_MARGIN).scale;
-  // Deep enough for one day to cover the whole screen.
-  const maxScale = Math.max(viewport.width / day.width, viewport.height / day.height, minScale);
+  // Deep enough for one day to cover the whole screen and to show its hours.
+  const maxScale = Math.max(viewport.width / day.width, viewport.height / day.height, HOURS_SCALE, minScale);
   return { bounds, minScale, maxScale };
 }
 
