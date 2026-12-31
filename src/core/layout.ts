@@ -20,7 +20,7 @@ const SLOT_HEIGHT = TITLE_HEIGHT + BOX_HEIGHT;
 const YEAR_WIDTH = MONTHS_PER_ROW * BOX_WIDTH + (MONTHS_PER_ROW - 1) * MONTH_GAP;
 const YEAR_HEIGHT = MONTH_ROWS * SLOT_HEIGHT + (MONTH_ROWS - 1) * MONTH_GAP;
 
-export const TEXT_SIZE = { title: 18, weekday: 12, day: 15 };
+export const TEXT_SIZE = { title: 18, weekday: 12 };
 
 export function yearBounds(range: YearRange, year: number): Rect {
   return { x: 0, y: (year - range.firstYear) * (YEAR_HEIGHT + YEAR_GAP), width: YEAR_WIDTH, height: YEAR_HEIGHT };
