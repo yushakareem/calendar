@@ -26,20 +26,39 @@ export function rectToScreen(view: View, rect: Rect): Rect {
   return { ...toScreen(view, rect), width: rect.width * view.scale, height: rect.height * view.scale };
 }
 
+/** Pixels along each edge of the window. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Viewport {
   width: number;
   height: number;
+  /** Room kept for the controls and the device's safe areas. The surface is drawn under it too. */
+  insets?: Insets;
 }
 
-/** The view that shows all of `rect`, centred, with `margin` pixels to spare around it. */
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** The part of the window that is not kept for anything else. */
+export function freeArea({ width, height, insets = NO_INSETS }: Viewport): Rect {
+  const { top, right, bottom, left } = insets;
+  return { x: left, y: top, width: width - left - right, height: height - top - bottom };
+}
+
+/** The view that shows all of `rect`, centred in the free area, with `margin` pixels to spare around it. */
 export function fitRect(rect: Rect, viewport: Viewport, margin: number): View {
+  const free = freeArea(viewport);
   const scale = Math.max(
-    Math.min((viewport.width - 2 * margin) / rect.width, (viewport.height - 2 * margin) / rect.height),
+    Math.min((free.width - 2 * margin) / rect.width, (free.height - 2 * margin) / rect.height),
     0.01,
   );
   return {
-    x: rect.x + rect.width / 2 - viewport.width / 2 / scale,
-    y: rect.y + rect.height / 2 - viewport.height / 2 / scale,
+    x: rect.x + rect.width / 2 - (free.x + free.width / 2) / scale,
+    y: rect.y + rect.height / 2 - (free.y + free.height / 2) / scale,
     scale,
   };
 }

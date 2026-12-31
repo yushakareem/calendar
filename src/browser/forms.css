@@ -1,7 +1,7 @@
-/* The entrance, the mode label, the notice and the event form. */
+/* The entrance, the year control, the mode label, the messages and the event form. */
 [hidden] { display: none !important; }
 
-#entrance, #mode, #notice, #sync, #event-dialog, #controls {
+#entrance, #mode, #notice, #sync, #event-dialog, #controls, #year-control {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: #1f2328;
 }
@@ -52,24 +52,43 @@
 #mode button { min-height: 36px; margin-right: 3px; padding: 0 12px; font-size: 13px; color: #1f2328; }
 #mode[data-who="family"] { border-color: #93c5fd; background: #eff6ff; color: #1e3a8a; }
 
+#year-control {
+  position: fixed; display: flex; align-items: center; gap: 2px;
+  top: calc(8px + env(safe-area-inset-top)); left: 0; right: 0; width: fit-content; margin: 0 auto;
+  border: 1px solid #d0d4da; border-radius: 23px; background: #ffffff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+}
+#year-control button {
+  min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none;
+  color: inherit; font: 400 24px system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer; touch-action: manipulation;
+}
+#year-control button[aria-disabled="true"] { color: #c5cad1; cursor: default; }
+#year-label { min-width: 3.5em; text-align: center; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/*
+ * Messages sit above the buttons: at the top they would cover the year control
+ * or a month title. Side by side where there is width, to stay low.
+ */
+#messages {
+  position: fixed; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 8px;
+  left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); pointer-events: none;
+}
+#messages > * { pointer-events: auto; }
+
 #notice {
-  position: fixed; display: flex; align-items: center; gap: 12px;
-  top: calc(12px + env(safe-area-inset-top)); left: 0; right: 0; box-sizing: border-box;
-  width: fit-content; max-width: min(440px, calc(100% - 24px)); margin: 0 auto; padding: 10px 14px;
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  max-width: min(400px, calc(100% - 24px)); padding: 8px 12px;
   border: 1px solid #93c5fd; border-radius: 12px; background: #eff6ff; color: #1e3a8a;
   font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
 }
 #notice-text { white-space: pre-line; }
 
 #sync {
-  position: fixed; display: flex; align-items: center; gap: 10px;
-  top: calc(8px + env(safe-area-inset-top)); left: 0; right: 0; box-sizing: border-box;
-  width: fit-content; max-width: min(440px, calc(100% - 24px)); margin: 0 auto; padding: 6px 12px;
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box;
+  max-width: min(400px, calc(100% - 24px)); padding: 6px 12px;
   border: 1px solid #d0d4da; border-radius: 12px; background: #ffffff; color: #59616b;
   font-size: 13px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
 }
-/* Below the notice while that is open. */
-#notice:not([hidden]) ~ #sync { top: calc(84px + env(safe-area-inset-top)); }
 #sync-text { white-space: pre-line; }
 #sync button { min-height: 36px; flex: none; font-size: 13px; color: #1f2328; }
 

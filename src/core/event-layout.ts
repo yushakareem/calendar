@@ -11,7 +11,8 @@
  * each is a continuous function of the scale, so nothing jumps while zooming.
  */
 import { type CalendarDate, dayNumber } from './dates';
-import type { CalendarEvent, EventColour } from './events';
+import { CELL_HEIGHT } from './layout';
+import { type CalendarEvent, type EventColour, lastDate } from './events';
 import {
   SHORTEST_BLOCK,
   TIMELINE_FROM,
@@ -76,14 +77,19 @@ export interface MonthEvents {
   timelines: (Timeline | undefined)[];
 }
 
+/** Lines of text grow with a taller day by this much at most. */
+const LARGEST_GROWTH = 1.5;
+
 /** The size of a date number, and of the square in the cell's corner that holds it. */
 export function dateBand(scale: number): { numberSize: number; size: number } {
   const numberSize = Math.min(12 * scale, 16);
   return { numberSize, size: (numberSize * 14) / 12 };
 }
 
-function metrics(scale: number) {
-  const line = Math.min(4 * scale, 18);
+/** `cellHeight` is in world units. A taller day has room for larger lines of text. */
+function metrics(scale: number, cellHeight: number) {
+  const roomier = Math.min(Math.max(cellHeight / CELL_HEIGHT, 1), LARGEST_GROWTH);
+  const line = Math.min(4 * scale * roomier, 18);
   const textSize = Math.min(line * 0.78, 13);
   return {
     line,
@@ -116,11 +122,7 @@ interface Span {
 }
 
 function span(event: CalendarEvent): Span {
-  const first = dayNumber(event.start);
-  if (event.end) return { event, first, last: dayNumber(event.end) };
-  const { startTime = 0, duration = 0 } = event;
-  // An event ending exactly at midnight does not reach the next day.
-  return { event, first, last: first + (duration ? Math.floor((startTime + duration - 1) / 1440) : 0) };
+  return { event, first: dayNumber(event.start), last: dayNumber(lastDate(event)) };
 }
 
 /** Spans are worked out once for a list of events, however many months use it. */
@@ -172,7 +174,7 @@ export function layoutMonthEvents(
   scale: number,
   viewport?: Viewport,
 ): MonthEvents {
-  const size = metrics(scale);
+  const size = metrics(scale, days[0].rect.height / scale);
   const share = timelineShare(days[0].rect.height);
   const timelines: (Timeline | undefined)[] = days.map(() => undefined);
   const pieces: EventPiece[] = [];
@@ -370,7 +372,8 @@ export function layoutMonthEvents(
       }
 
       // While the top of a long event is above the date heading, its text moves down.
-      const headingTop = Math.min(Math.max(day.rect.y, 0), day.rect.y + day.rect.height - size.bandHeight);
+      const kept = viewport?.insets?.top ?? 0;
+      const headingTop = Math.min(Math.max(day.rect.y, kept), day.rect.y + day.rect.height - size.bandHeight);
       const headingBottom = viewport ? headingTop + size.bandHeight : -Infinity;
       const slots = placeSideBySide(timed);
       timed.forEach((item, i) => {

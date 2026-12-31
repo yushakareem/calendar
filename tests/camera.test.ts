@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCamera } from '../src/core/camera';
-import { buildScene, openingView } from '../src/core/scene';
+import { arrangementFor } from '../src/core/layout';
+import { buildScene, hitTest, openingView } from '../src/core/scene';
 import type { View, Viewport } from '../src/core/view';
 
 const range = { firstYear: 2027, lastYear: 2028 };
@@ -9,18 +10,23 @@ const laptop = { width: 1440, height: 800 };
 const phone = { width: 390, height: 700 };
 
 const camera = (viewport: Viewport = laptop) => createCamera({ range, today, viewport });
+type Camera = ReturnType<typeof camera>;
 const worldAt = (view: View, p: { x: number; y: number }) => ({ x: view.x + p.x / view.scale, y: view.y + p.y / view.scale });
-const scene = (view: View) => buildScene({ range, today, view });
+const scene = ({ year, arrangement, view }: Camera) => buildScene({ year, arrangement, today, view });
+/** The whole of the camera's year, as it is first shown. */
+const whole = (viewport: Viewport) => openingView(arrangementFor(viewport), viewport);
 
 /** Some of a month box is on screen. */
-const calendarInSight = (view: View, viewport: Viewport) =>
-  scene(view).months.some(
+const calendarInSight = (c: Camera, viewport: Viewport) =>
+  scene(c).months.some(
     ({ box }) => box.x < viewport.width && box.y < viewport.height && box.x + box.width > 0 && box.y + box.height > 0,
   );
 
 describe('zooming and dragging', () => {
-  it('starts on the opening view', () => {
-    expect(camera().view).toEqual(openingView(range, today, laptop));
+  it('starts on the whole of the current year', () => {
+    const c = camera();
+    expect(c.year).toBe(2027);
+    expect(c.view).toEqual(whole(laptop));
   });
 
   it('keeps the point under the pointer in place while zooming', () => {
@@ -57,17 +63,17 @@ describe('limits', () => {
     const c = camera(viewport);
     const middle = { x: viewport.width / 2, y: viewport.height / 2 };
     c.pinch(middle, middle, 1e6);
-    const [day] = scene(c.view).months[0].days;
+    const [day] = scene(c).months[0].days;
     expect(day.rect.width).toBeGreaterThanOrEqual(viewport.width - 0.001);
     expect(day.rect.height).toBeGreaterThanOrEqual(viewport.height - 0.001);
-    expect(c.view.scale).toBeCloseTo(Math.max(viewport.width / 32, 30));
+    expect(day.rect.height).toBeGreaterThanOrEqual(840 - 0.001);
   });
 
-  it.each([laptop, phone])('zooms out no further than the whole range on $width x $height', (viewport) => {
+  it.each([laptop, phone])('zooms out no further than the whole year on $width x $height', (viewport) => {
     const c = camera(viewport);
     const middle = { x: viewport.width / 2, y: viewport.height / 2 };
     c.pinch(middle, middle, 1e-6);
-    const boxes = scene(c.view).months.map((m) => m.box);
+    const boxes = scene(c).months.map((m) => m.box);
     const bottom = Math.max(...boxes.map((b) => b.y + b.height));
     const right = Math.max(...boxes.map((b) => b.x + b.width));
     const widthUsed = (right - Math.min(...boxes.map((b) => b.x))) / viewport.width;
@@ -84,22 +90,22 @@ describe('limits', () => {
   ])('cannot be dragged out of sight (%d, %d)', (dx, dy) => {
     const c = camera();
     c.drag(dx, dy);
-    expect(calendarInSight(c.view, laptop)).toBe(true);
+    expect(calendarInSight(c, laptop)).toBe(true);
   });
 
   it('cannot be lost by zooming into the blank margin', () => {
     const c = camera();
     c.pinch({ x: 0, y: 0 }, { x: 0, y: 0 }, 50);
-    expect(calendarInSight(c.view, laptop)).toBe(true);
+    expect(calendarInSight(c, laptop)).toBe(true);
   });
 });
 
-const boxOf = (view: View, year: number, month: number) =>
-  scene(view).months.find((m) => m.year === year && m.month === month)!;
+const monthOf = (c: Camera, month: number) => scene(c).months.find((s) => s.month === month)!;
 
 /** The month is wholly on screen, centred, and fills one direction of it. */
-function expectShowsMonth(view: View, viewport: Viewport, year: number, month: number) {
-  const { area } = boxOf(view, year, month);
+function expectShowsMonth(c: Camera, viewport: Viewport, year: number, month: number) {
+  expect(c.year).toBe(year);
+  const { area } = monthOf(c, month);
   expect(area.x).toBeGreaterThanOrEqual(0);
   expect(area.y).toBeGreaterThanOrEqual(0);
   expect(area.x + area.width).toBeLessThanOrEqual(viewport.width);
@@ -110,13 +116,13 @@ function expectShowsMonth(view: View, viewport: Viewport, year: number, month: n
 }
 
 /** Runs any animation to its end. */
-const settle = (c: ReturnType<typeof camera>) => c.tick(1e9);
+const settle = (c: Camera) => c.tick(1e9);
 
 describe('moving to a month', () => {
   it('travels there smoothly', () => {
     const c = camera();
     const start = c.view;
-    c.showMonth(2028, 11, 1000);
+    c.showMonth(11, 1000);
     expect(c.view).toEqual(start);
     expect(c.tick(1100)).toBe(true);
     const early = c.view;
@@ -125,24 +131,33 @@ describe('moving to a month', () => {
     expect(c.view.scale).toBeGreaterThan(early.scale);
     expect(c.tick(2000)).toBe(false);
     expect(c.view.scale).toBeGreaterThan(early.scale);
-    expectShowsMonth(c.view, laptop, 2028, 11);
+    expectShowsMonth(c, laptop, 2027, 11);
   });
 
   it('jumps there when the user prefers reduced motion', () => {
     const c = createCamera({ range, today, viewport: phone, reducedMotion: () => true });
-    c.showMonth(2027, 7, 0);
+    c.showMonth(7, 0);
     expect(c.moving).toBe(false);
-    expectShowsMonth(c.view, phone, 2027, 7);
+    expectShowsMonth(c, phone, 2027, 7);
   });
 
   it('stops where it is when the user takes hold', () => {
     const c = camera();
-    c.showMonth(2028, 11, 0);
+    c.showMonth(11, 0);
     c.tick(100);
     const held = c.view;
     c.stop();
     expect(c.tick(1000)).toBe(false);
     expect(c.view).toEqual(held);
+  });
+
+  it('keeps below the room kept at the top, and may use the bottom', () => {
+    const viewport = { width: 844, height: 340, insets: { top: 56, right: 0, bottom: 60, left: 0 } };
+    const c = createCamera({ range, today, viewport, reducedMotion: () => true });
+    c.showMonth(5, 0);
+    const { area } = monthOf(c, 5);
+    expect(area.y).toBeGreaterThanOrEqual(56);
+    expect(area.y + area.height).toBeCloseTo(340 - 8);
   });
 
   it.each([
@@ -153,7 +168,48 @@ describe('moving to a month', () => {
     const c = camera();
     c.showDate(date, 0);
     settle(c);
-    expectShowsMonth(c.view, laptop, year, month);
+    expectShowsMonth(c, laptop, year, month);
+  });
+
+  it('says whether going to a month would come closer', () => {
+    const c = createCamera({ range, today, viewport: laptop, reducedMotion: () => true });
+    expect(c.comesCloser(3)).toBe(true);
+    c.showMonth(3, 0);
+    expect(c.comesCloser(3)).toBe(false);
+  });
+});
+
+describe('the year shown', () => {
+  it('is the current one, or the nearest in the range', () => {
+    const at = (year: number) => createCamera({ range, today: { year, month: 6, day: 1 }, viewport: laptop }).year;
+    expect([2026, 2028, 2031].map(at)).toEqual([2027, 2028, 2028]);
+  });
+
+  it('changes to another, shown whole, and stops at the ends of the range', () => {
+    const c = camera();
+    c.showMonth(3, 0);
+    settle(c);
+    c.showYear(2028);
+    expect(c.year).toBe(2028);
+    expect(c.view).toEqual(whole(laptop));
+    c.showYear(2029);
+    expect(c.year).toBe(2028);
+    c.showYear(2000);
+    expect(c.year).toBe(2027);
+  });
+
+  it('follows the year range it is given', () => {
+    const c = createCamera({ range: { firstYear: 2027, lastYear: 2030 }, today, viewport: laptop });
+    c.showYear(2030);
+    expect(c.year).toBe(2030);
+  });
+
+  it('stays as chosen when the window changes', () => {
+    const c = camera();
+    c.showYear(2028);
+    c.resize(phone, today);
+    expect(c.year).toBe(2028);
+    expect(c.view).toEqual(whole(phone));
   });
 });
 
@@ -218,39 +274,85 @@ describe('zooming with the wheel', () => {
 });
 
 describe('when the window changes size', () => {
-  const rotated = { width: 700, height: 390 };
+  const upright = { width: 390, height: 844 };
+  const sideways = { width: 844, height: 390 };
+  const tablet = { width: 820, height: 1180 };
+  const tabletSideways = { width: 1180, height: 820 };
+  const rotations = [
+    [upright, sideways],
+    [sideways, upright],
+    [tablet, tabletSideways],
+    [tabletSideways, tablet],
+  ];
 
-  it('still shows the whole year if the user has not moved', () => {
-    const c = camera(phone);
-    c.resize(rotated, today);
-    expect(c.view).toEqual(openingView(range, today, rotated));
+  it.each(rotations)('shows the whole year afresh if the user has not zoomed (%o)', (from, to) => {
+    const c = camera(from);
+    c.resize(to, today);
+    expect(c.view).toEqual(whole(to));
   });
 
-  it('moves to the new year if it has begun and the user has not moved', () => {
+  it('counts a drag of the whole year as not zoomed', () => {
+    const c = camera(upright);
+    c.drag(30, 30);
+    c.resize(sideways, today);
+    expect(c.view).toEqual(whole(sideways));
+  });
+
+  it('moves to the new year if it has begun and the user has not chosen one', () => {
     const c = camera();
-    const newYear = { year: 2028, month: 1, day: 1 };
-    c.resize(laptop, newYear);
-    expect(c.view).toEqual(openingView(range, newYear, laptop));
+    c.resize(laptop, { year: 2028, month: 1, day: 1 });
+    expect(c.year).toBe(2028);
   });
 
-  it('keeps the place and size of what the user was looking at', () => {
-    const c = camera(phone);
-    c.pinch({ x: 100, y: 100 }, { x: 100, y: 100 }, 4);
-    const middle = worldAt(c.view, { x: 195, y: 350 });
+  it.each(rotations)('keeps the month in view (%o)', (from, to) => {
+    const c = createCamera({ range, today, viewport: from, reducedMotion: () => true });
+    c.showMonth(8, 0);
+    c.resize(to, today);
+    expectShowsMonth(c, to, 2027, 8);
+  });
+
+  /** What is under the middle of the screen. */
+  const middle = (c: Camera, { width, height }: Viewport) =>
+    hitTest(scene(c), { x: width / 2, y: height / 2 })!;
+
+  it.each(rotations)('keeps the day in view, with all its hours, when zoomed in on it (%o)', (from, to) => {
+    const c = createCamera({ range, today, viewport: from, reducedMotion: () => true });
+    c.showMonth(10, 0);
+    // Onto 14 October, then as close as the screen goes.
+    const cell = monthOf(c, 10).days.find((d) => d.inMonth && d.date.day === 14)!.rect;
+    const at = { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 };
+    c.pinch(at, { x: from.width / 2, y: from.height / 2 }, 1e6);
+    c.resize(to, today);
+    expect(middle(c, to).date).toEqual({ year: 2027, month: 10, day: 14 });
+    const day = monthOf(c, 10).days.find((d) => d.inMonth && d.date.day === 14)!;
+    expect(day.timeline?.opacity).toBe(1);
+    // And back again.
+    c.resize(from, today);
+    expect(middle(c, from).date).toEqual({ year: 2027, month: 10, day: 14 });
+  });
+
+  it('keeps the place and size of what was in view while the arrangement is the same', () => {
+    const c = camera(laptop);
+    c.showMonth(8, 0);
+    settle(c);
+    c.drag(40, 25);
+    const { days } = monthOf(c, 8);
+    const before = days.map((d) => d.rect);
     const scale = c.view.scale;
-    c.resize(rotated, today);
+    // A little narrower: nothing changes but where the middle is.
+    c.resize({ width: 1400, height: 800 }, today);
     expect(c.view.scale).toBeCloseTo(scale);
-    expect(worldAt(c.view, { x: 350, y: 195 }).x).toBeCloseTo(middle.x);
-    expect(worldAt(c.view, { x: 350, y: 195 }).y).toBeCloseTo(middle.y);
+    expect(monthOf(c, 8).days[0].rect.x).toBeCloseTo(before[0].x - 20);
+    expect(monthOf(c, 8).days[0].rect.y).toBeCloseTo(before[0].y);
   });
 
   it('still arrives at the month when rotated on the way', () => {
-    const c = camera(phone);
-    c.showMonth(2027, 8, 0);
+    const c = camera(upright);
+    c.showMonth(8, 0);
     c.tick(100);
-    c.resize(rotated, today);
+    c.resize(sideways, today);
     settle(c);
-    expectShowsMonth(c.view, rotated, 2027, 8);
+    expectShowsMonth(c, sideways, 2027, 8);
   });
 
   it('ignores a window with no size', () => {

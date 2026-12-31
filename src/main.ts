@@ -7,6 +7,8 @@ import { beforeUse, browserPage } from './browser/page-events';
 import { showRowErrors } from './browser/row-errors';
 import { createSurface } from './browser/surface';
 import { createSyncStatus } from './browser/sync-status';
+import { watchWindow } from './browser/window-shape';
+import { createYearControl } from './browser/year-control';
 import { createCamera } from './core/camera';
 import { YEAR_RANGE } from './core/config';
 import type { CalendarDate } from './core/dates';
@@ -15,6 +17,7 @@ import { sampleRows } from './core/sample-events';
 import { type Scene, buildScene, hitTest } from './core/scene';
 import { type EventStore, createGuestStore } from './core/store';
 import type { Point } from './core/view';
+import { yearAfterSaving } from './core/years';
 import { openFamilyStore } from './family-store';
 import { type LiveRows, createLiveRows } from './live-rows';
 import type { Connection } from './lock/connection-lock';
@@ -48,10 +51,12 @@ let events: CalendarEvent[] = [];
 
 const canvas = document.querySelector<HTMLCanvasElement>('#surface')!;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const windowShape = watchWindow(() => surface.requestRedraw());
+const canvasSize = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 const camera = createCamera({
   range: YEAR_RANGE,
   today: currentDate(),
-  viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
+  viewport: windowShape.next(canvasSize()),
   reducedMotion: () => reducedMotion.matches,
 });
 
@@ -61,11 +66,13 @@ const isoDate = ({ year, month, day }: CalendarDate) =>
 /** What was last drawn, and so what the user is pointing at. */
 let scene: Scene;
 
-const surface = createSurface(canvas, (viewport) => {
+const surface = createSurface(canvas, (size) => {
   const today = currentDate();
-  camera.resize(viewport, today);
+  camera.resize(windowShape.next(size, camera.viewport), today);
   if (camera.tick(performance.now())) surface.requestRedraw();
-  scene = buildScene({ range: YEAR_RANGE, today, view: camera.view, viewport, events });
+  const { year, arrangement, view, viewport } = camera;
+  yearControl.show(year);
+  scene = buildScene({ year, arrangement, today, view, viewport, events });
   return scene;
 });
 
@@ -75,7 +82,15 @@ function move(change: () => void): void {
   surface.requestRedraw();
 }
 
-const dialog = createEventDialog(YEAR_RANGE, (change) => live?.apply(change));
+const yearControl = createYearControl(YEAR_RANGE, (year) => move(() => camera.showYear(year)));
+
+const dialog = createEventDialog(YEAR_RANGE, (change) => {
+  live?.apply(change);
+  // What was just saved should be in front of the user.
+  if (change && 'saved' in change) {
+    move(() => camera.showYear(yearAfterSaving(YEAR_RANGE, camera.year, change.saved)));
+  }
+});
 
 /** When a pointer last went down on the calendar. */
 let pressedAt = 0;
@@ -85,10 +100,11 @@ function tap(point: Point): void {
   if (!who || dialog.isOpen || pressedAt - dialog.closedAt < STRAY_PRESS_TIME) return;
   const hit = hitTest(scene, point);
   if (!hit) return;
-  const { year, month, date, eventId } = hit;
-  // Every day cell on the surface is the same size.
-  if (scene.months[0].days[0].rect.width < SMALLEST_TAPPABLE_DAY) {
-    move(() => camera.showMonth(year, month, performance.now()));
+  const { month, date, eventId } = hit;
+  // Every day cell on the surface is the same size. A short window's month may
+  // be no larger than this, and then there is nothing closer to go to.
+  if (scene.months[0].days[0].rect.width < SMALLEST_TAPPABLE_DAY && camera.comesCloser(month)) {
+    move(() => camera.showMonth(month, performance.now()));
   } else if (!store || !loaded) {
     return;
   } else if (eventId) {
@@ -110,7 +126,7 @@ listenForGestures(canvas, {
   onTap: tap,
   onDoubleTap: (point) => {
     const hit = hitTest(scene, point);
-    if (hit) move(() => camera.showMonth(hit.year, hit.month, performance.now()));
+    if (hit) move(() => camera.showMonth(hit.month, performance.now()));
   },
 });
 
@@ -170,7 +186,7 @@ function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = [])
   loaded = !family;
   addButton.hidden = !loaded;
   entrance.hide();
-  controls.hidden = mode.hidden = false;
+  controls.hidden = mode.hidden = yearControl.element.hidden = false;
   live = createLiveRows({
     store: next,
     onRows: showRows,
@@ -198,7 +214,7 @@ function leave(): void {
   sheet?.dispose();
   who = store = sheet = live = undefined;
   dialog.forget();
-  controls.hidden = mode.hidden = notice.hidden = true;
+  controls.hidden = mode.hidden = notice.hidden = yearControl.element.hidden = true;
   showSync();
   showRows([]);
   entrance.show();

@@ -9,7 +9,7 @@ export function showRowErrors(errors: RowError[]): void {
   panel.id = 'row-errors';
   panel.open = true;
   panel.style.cssText =
-    'position: fixed; left: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); max-width: min(420px, calc(100% - 32px)); max-height: 40%;' +
+    'box-sizing: border-box; max-width: min(420px, calc(100% - 16px)); max-height: 40vh;' +
     'overflow: auto; padding: 8px 12px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px;' +
     'font: 13px/1.4 system-ui, sans-serif; color: #7c2d12;';
 
@@ -24,5 +24,5 @@ export function showRowErrors(errors: RowError[]): void {
     list.append(item);
   }
   panel.append(summary, list);
-  document.body.append(panel);
+  document.querySelector('#messages')!.append(panel);
 }

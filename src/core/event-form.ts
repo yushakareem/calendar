@@ -1,7 +1,7 @@
 /** The event form's fields, and the event rules as a form user meets them. No DOM. */
 import type { YearRange } from './config';
-import { addDays, dayNumber } from './dates';
-import { type CalendarEvent, type EventColour, type EventRow, readRow } from './events';
+import { dayNumber } from './dates';
+import { type CalendarEvent, type EventColour, type EventRow, lastDate, readRow } from './events';
 import type { EventValues } from './store';
 
 /** What the form holds, as its inputs give it: '' for nothing. */
@@ -72,11 +72,10 @@ const STAND_IN: Record<FormField, EventValues> = {
   duration: { duration: '' },
 };
 
-function outsideRange({ start, end, startTime = 0, duration = 0 }: CalendarEvent, range: YearRange): boolean {
+function outsideRange(event: CalendarEvent, range: YearRange): boolean {
   const first = dayNumber({ year: range.firstYear, month: 1, day: 1 });
   const last = dayNumber({ year: range.lastYear, month: 12, day: 31 });
-  const final = end ?? addDays(start, Math.max(0, Math.floor((startTime + duration - 1) / 1440)));
-  return dayNumber(start) > last || dayNumber(final) < first;
+  return dayNumber(event.start) > last || dayNumber(lastDate(event)) < first;
 }
 
 export function checkForm(fields: FormFields, range: YearRange): FormResult {

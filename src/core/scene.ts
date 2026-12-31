@@ -1,11 +1,29 @@
 /** What to draw, in screen pixels. No dependency on the browser. */
-import type { YearRange } from './config';
 import { type CalendarDate, addDays, isSameDate, weekdayIndex } from './dates';
 import { type EventPiece, type MoreLabel, dateBand, layoutMonthEvents } from './event-layout';
 import type { CalendarEvent } from './events';
 import { type Timeline, timeAt } from './timeline';
-import { TEXT_SIZE, dayCell, monthBox, titlePoint, weekdayPoint, withTitle, yearBounds } from './layout';
-import { type Point, type Rect, type View, type Viewport, fitRect, isOnScreen, rectToScreen, toScreen } from './view';
+import {
+  type Arrangement,
+  TEXT_SIZE,
+  YEAR_MARGIN,
+  dayCell,
+  monthBox,
+  titlePoint,
+  weekdayPoint,
+  withTitle,
+  yearBounds,
+} from './layout';
+import {
+  type Point,
+  type Rect,
+  type View,
+  type Viewport,
+  fitRect,
+  isOnScreen,
+  rectToScreen,
+  toScreen,
+} from './view';
 
 /** A piece of text centred on (x, y), with a font size of `size` pixels. */
 export interface Label extends Point {
@@ -57,7 +75,9 @@ export interface Scene {
 }
 
 export interface SceneInput {
-  range: YearRange;
+  /** The one year on the surface. */
+  year: number;
+  arrangement: Arrangement;
   today: CalendarDate;
   view: View;
   /** When given, months wholly off screen are left out. */
@@ -72,32 +92,28 @@ const MONTH_NAMES = [
 const FULL_WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const WEEKDAY_NAMES = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
-const OPENING_MARGIN = 8;
 /** Month titles and weekday headings grow with the zoom up to these sizes. */
 const LARGEST_TITLE = 28;
 const LARGEST_WEEKDAY = 15;
 /** Between a date number's circle and the left border of its cell, at most. */
 const NUMBER_GAP = 3;
 
-/** The whole current year, or the nearest year in the range. */
-export function openingView(range: YearRange, today: CalendarDate, viewport: Viewport): View {
-  const year = Math.min(Math.max(today.year, range.firstYear), range.lastYear);
-  return fitRect(yearBounds(range, year), viewport, OPENING_MARGIN);
+/** The whole year. */
+export function openingView(arrangement: Arrangement, viewport: Viewport): View {
+  return fitRect(yearBounds(arrangement), viewport, YEAR_MARGIN);
 }
 
-export function buildScene({ range, today, view, viewport, events = [] }: SceneInput): Scene {
+export function buildScene({ year, arrangement, today, view, viewport, events = [] }: SceneInput): Scene {
   const months: MonthShape[] = [];
-  for (let year = range.firstYear; year <= range.lastYear; year++) {
-    for (let month = 1; month <= 12; month++) {
-      if (viewport && !isOnScreen(rectToScreen(view, withTitle(monthBox(range, year, month))), viewport)) continue;
-      months.push(monthShape(range, year, month, today, view, events, viewport));
-    }
+  for (let month = 1; month <= 12; month++) {
+    if (viewport && !isOnScreen(rectToScreen(view, withTitle(monthBox(arrangement, month))), viewport)) continue;
+    months.push(monthShape(arrangement, year, month, today, view, events, viewport));
   }
   return { months };
 }
 
 function monthShape(
-  range: YearRange,
+  arrangement: Arrangement,
   year: number,
   month: number,
   today: CalendarDate,
@@ -105,7 +121,7 @@ function monthShape(
   events: readonly CalendarEvent[],
   viewport?: Viewport,
 ): MonthShape {
-  const box = monthBox(range, year, month);
+  const box = monthBox(arrangement, month);
   // A heading sits in the middle of its space, until that grows much taller
   // than the text: then it stays close above what it heads.
   const label = (text: string, centre: Point, below: number, size: number, largest: number): Label => {
@@ -118,7 +134,7 @@ function monthShape(
   const gridStart = addDays(first, -weekdayIndex(first));
   const days = Array.from({ length: 42 }, (_, index): DayShape => {
     const date = addDays(gridStart, index);
-    const cell = dayCell(box, index);
+    const cell = dayCell(arrangement, box, index);
     const inMonth = date.month === month;
     const rect = rectToScreen(view, cell);
     const band = dateBand(view.scale);
@@ -153,7 +169,7 @@ function monthShape(
     box: rectToScreen(view, box),
     area: rectToScreen(view, withTitle(box)),
     weekdays: WEEKDAY_NAMES.map((name, column) =>
-      label(name, weekdayPoint(box, column), dayCell(box, 0).y, TEXT_SIZE.weekday, LARGEST_WEEKDAY),
+      label(name, weekdayPoint(box, column), dayCell(arrangement, box, 0).y, TEXT_SIZE.weekday, LARGEST_WEEKDAY),
     ),
     days,
     events: pieces,
@@ -168,13 +184,17 @@ function heading(
   band: { size: number; numberSize: number },
   viewport?: Viewport,
 ): DayHeading {
-  const y = viewport ? Math.min(Math.max(rect.y, 0), rect.y + rect.height - band.size) : rect.y;
+  // The date stays below the room kept at the top, as far as its day allows.
+  const kept = viewport?.insets?.top ?? 0;
+  const y = viewport ? Math.min(Math.max(rect.y, kept), rect.y + rect.height - band.size) : rect.y;
+  // Its white ground reaches up through that room, so that hours do not show above it.
+  const top = viewport ? Math.min(Math.max(rect.y, y - kept), y) : y;
   const text = `${FULL_WEEKDAY_NAMES[weekdayIndex(date)]} ${date.day} ${MONTH_NAMES[date.month - 1]} ${date.year}`;
   // Across the part of the day that is on screen.
   const from = viewport ? Math.max(rect.x, 0) : left;
   const to = viewport ? Math.min(rect.x + rect.width, viewport.width) : left + width;
   return {
-    rect: { x: from, y, width: to - from, height: band.size },
+    rect: { x: from, y: top, width: to - from, height: y + band.size - top },
     label: { text, x: (from + to) / 2, y: y + band.size / 2, size: band.numberSize },
     opacity,
   };

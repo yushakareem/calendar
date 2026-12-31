@@ -15,6 +15,11 @@
         -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
       }
       #surface:active { cursor: grabbing; }
+      /* Read by the script, which cannot see env() otherwise. */
+      #safe-area {
+        position: fixed; visibility: hidden; pointer-events: none;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
       #controls {
         position: fixed; display: flex; gap: 8px;
         right: calc(12px + env(safe-area-inset-right));
@@ -30,17 +35,25 @@
   </head>
   <body>
     <canvas id="surface"></canvas>
+    <div id="safe-area"></div>
+    <nav id="year-control" aria-label="Year" hidden>
+      <button type="button" id="year-previous" aria-label="Previous year">&#x2039;</button>
+      <span id="year-label" role="status"></span>
+      <button type="button" id="year-next" aria-label="Next year">&#x203A;</button>
+    </nav>
     <div id="mode" hidden>
       <span id="mode-label"></span>
       <button type="button" id="leave">Exit</button>
     </div>
-    <div id="notice" hidden>
-      <span id="notice-text" role="status"></span>
-      <button type="button" id="notice-ok">OK</button>
-    </div>
-    <div id="sync" hidden>
-      <span id="sync-text" role="status"></span>
-      <button type="button" id="sync-retry" hidden>Try again</button>
+    <div id="messages">
+      <div id="notice" hidden>
+        <span id="notice-text" role="status"></span>
+        <button type="button" id="notice-ok">OK</button>
+      </div>
+      <div id="sync" hidden>
+        <span id="sync-text" role="status"></span>
+        <button type="button" id="sync-retry" hidden>Try again</button>
+      </div>
     </div>
     <div id="controls" hidden>
       <button type="button" id="add" aria-label="Add event" title="Add event">+</button>

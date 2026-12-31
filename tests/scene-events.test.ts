@@ -4,7 +4,6 @@ import { sampleRows } from '../src/core/sample-events';
 import { type MonthShape, buildScene, hitTest } from '../src/core/scene';
 import type { Rect } from '../src/core/view';
 
-const range = { firstYear: 2027, lastYear: 2028 };
 const today = { year: 2027, month: 3, day: 10 };
 
 // Pixels per world unit: a cell is 32 by 28 units.
@@ -15,9 +14,13 @@ const WEEK = 6.5;
 const rows = (...list: [start: string, title: string, more?: EventRow][]): EventRow[] =>
   list.map(([start_date, title, more], i) => ({ ...more, id: `e${i + 1}`, start_date, title }));
 
+const arrangement = { monthsPerRow: 3, cellHeight: 28 } as const;
+
 function show(list: EventRow[], scale: number) {
-  const scene = buildScene({ range, today, view: { x: 0, y: 0, scale }, events: readRows(list).events });
-  const month = (year: number, m: number) => scene.months.find((s) => s.year === year && s.month === m)!;
+  const { events } = readRows(list);
+  const sceneOf = (year: number) => buildScene({ year, arrangement, today, view: { x: 0, y: 0, scale }, events });
+  const scene = sceneOf(2027);
+  const month = (year: number, m: number) => sceneOf(year).months.find((s) => s.month === m)!;
   return { scene, month };
 }
 
@@ -132,8 +135,9 @@ describe('multi-day events', () => {
       ['2028-12-30', 'Test: after', { end_date: '2029-01-04' }],
       ['2030-05-05', 'Test: far off'],
     );
-    const { scene, month } = show(list, MONTH);
-    expect(scene.months.flatMap((m) => m.events)).toHaveLength(2);
+    const { month } = show(list, MONTH);
+    const all = [2027, 2028].flatMap((year) => Array.from({ length: 12 }, (_, i) => month(year, i + 1)));
+    expect(all.flatMap((m) => m.events)).toHaveLength(2);
     expect(month(2027, 1).events[0]).toMatchObject({ continuesBefore: true, continuesAfter: false });
     expect(covered(month(2027, 1), month(2027, 1).events[0].rect)).toEqual([1, 2]);
     expect(month(2028, 12).events[0]).toMatchObject({ continuesBefore: false, continuesAfter: true });
@@ -156,6 +160,30 @@ describe('multi-day events', () => {
       ['2027-03-11', 'Test: books due'],
     );
     expect(on(show(list, MONTH).month(2027, 3), 11).map((p) => p.eventId)).toEqual(['e3', 'e2']);
+  });
+});
+
+describe('an event that covers New Year', () => {
+  const holiday = rows(['2027-12-29', 'Test: holiday', { end_date: '2028-01-03' }]);
+
+  it('is in both years, cut square where it goes on', () => {
+    const { month } = show(holiday, MONTH);
+    const december = month(2027, 12).events;
+    const january = month(2028, 1).events;
+    expect(december.map((p) => covered(month(2027, 12), p.rect))).toEqual([[29, 30, 31]]);
+    expect(december.map((p) => [p.continuesBefore, p.continuesAfter])).toEqual([[false, true]]);
+    expect(january.map((p) => covered(month(2028, 1), p.rect))).toEqual([[1, 2], [3]]);
+    expect(january.map((p) => [p.continuesBefore, p.continuesAfter])).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+  });
+
+  it('leaves the grey days of the other year in place, without the event', () => {
+    const { month } = show(holiday, MONTH);
+    const greyed = (year: number, m: number) => month(year, m).days.filter((d) => !d.inMonth).map((d) => d.date.year);
+    expect(greyed(2027, 12)).toContain(2028);
+    expect(greyed(2028, 1)).toContain(2027);
   });
 });
 
@@ -252,8 +280,9 @@ describe('what is under a point', () => {
 
 describe('the sample events', () => {
   it('all have room once a week fills the screen', () => {
-    const { scene } = show([...sampleRows], WEEK);
-    const drawn = new Set(scene.months.flatMap((m) => m.events.map((p) => p.eventId)));
+    const { month } = show([...sampleRows], WEEK);
+    const all = [2027, 2028].flatMap((year) => Array.from({ length: 12 }, (_, i) => month(year, i + 1)));
+    const drawn = new Set(all.flatMap((m) => m.events.map((p) => p.eventId)));
     expect(drawn.size).toBe(sampleRows.length);
   });
 });

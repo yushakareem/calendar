@@ -1,4 +1,5 @@
 import { type EventRow, readRows } from '../src/core/events';
+import type { Arrangement } from '../src/core/layout';
 import { type MonthShape, buildScene } from '../src/core/scene';
 import type { Rect, View, Viewport } from '../src/core/view';
 
@@ -10,10 +11,17 @@ export type Row = [start: string, title: string, more?: EventRow];
 export const rows = (...list: Row[]): EventRow[] =>
   list.map(([start_date, title, more], i) => ({ ...more, id: `e${i + 1}`, start_date, title }));
 
-export function show(list: EventRow[], view: number | View, viewport?: Viewport) {
+/** A tall window's arrangement, and the arrangement of a wide one with days at their tallest. */
+export const TALL: Arrangement = { monthsPerRow: 3, cellHeight: 28 };
+export const WIDE: Arrangement = { monthsPerRow: 6, cellHeight: 48 };
+
+export function show(list: EventRow[], view: number | View, viewport?: Viewport, arrangement = TALL) {
   const at = typeof view === 'number' ? { x: 0, y: 0, scale: view } : view;
-  const scene = buildScene({ range, today, view: at, viewport, events: readRows(list).events });
-  const month = (year: number, m: number) => scene.months.find((s) => s.year === year && s.month === m)!;
+  const { events } = readRows(list);
+  const sceneOf = (year: number) => buildScene({ year, arrangement, today, view: at, viewport, events });
+  const scene = sceneOf(today.year);
+  const month = (year: number, m: number) =>
+    (year === today.year ? scene : sceneOf(year)).months.find((s) => s.month === m)!;
   return { scene, month };
 }
 

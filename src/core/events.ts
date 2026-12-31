@@ -107,6 +107,11 @@ function parse(row: EventRow): CalendarEvent {
   return event;
 }
 
+/** The last day an event touches. One ending exactly at midnight does not reach the next. */
+export function lastDate({ start, end, startTime = 0, duration = 0 }: CalendarEvent): CalendarDate {
+  return end ?? addDays(start, duration ? Math.floor((startTime + duration - 1) / 1440) : 0);
+}
+
 export function readRow(row: EventRow): RowResult {
   try {
     return { ok: true, event: parse(row) };
