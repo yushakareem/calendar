@@ -1,6 +1,7 @@
 /** Paints a scene onto a 2D canvas context, in CSS pixels. */
-import type { Label, MonthShape, Scene } from '../core/scene';
+import type { DayShape, Label, MonthShape, Scene } from '../core/scene';
 import { type Viewport, isOnScreen } from '../core/view';
+import { drawEvents } from './draw-events';
 
 const COLOURS = {
   background: '#eceef1',
@@ -11,8 +12,9 @@ const COLOURS = {
   neighbourDay: '#b4bac2',
   today: '#2563eb',
   todayText: '#ffffff',
+  border: '#e4e7eb',
 };
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 export function drawScene(context: CanvasRenderingContext2D, viewport: Viewport, scene: Scene): void {
   context.fillStyle = COLOURS.background;
@@ -32,18 +34,46 @@ function drawMonth(context: CanvasRenderingContext2D, viewport: Viewport, month:
   drawLabel(context, month.title, COLOURS.title, 600);
   for (const weekday of month.weekdays) drawLabel(context, weekday, COLOURS.weekday, 500);
 
+  drawCellBorders(context, month.days);
+
   for (const day of month.days) {
     if (!isOnScreen(day.rect, viewport)) continue;
     if (day.isToday) {
-      const { rect } = day;
+      const { x, y, radius } = day.marker;
       context.fillStyle = COLOURS.today;
       context.beginPath();
-      context.arc(rect.x + rect.width / 2, rect.y + rect.height / 2, Math.min(rect.width, rect.height) * 0.46, 0, 2 * Math.PI);
+      context.arc(x, y, radius, 0, 2 * Math.PI);
       context.fill();
     }
     const colour = day.isToday ? COLOURS.todayText : day.inMonth ? COLOURS.day : COLOURS.neighbourDay;
-    drawLabel(context, day.label, colour, day.isToday ? 700 : 400);
+    // Today's number is a little smaller, to sit inside its circle.
+    const label = day.isToday ? { ...day.label, size: day.label.size * 0.85 } : day.label;
+    drawLabel(context, label, colour, day.isToday ? 700 : 400);
   }
+
+  drawEvents(context, month.events);
+}
+
+/** One path for the whole grid, so that shared edges are not painted twice. */
+function drawCellBorders(context: CanvasRenderingContext2D, days: DayShape[]): void {
+  const first = days[0].rect;
+  const last = days[days.length - 1].rect;
+  const right = last.x + last.width;
+  const bottom = last.y + last.height;
+  context.strokeStyle = COLOURS.border;
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let column = 0; column <= 7; column++) {
+    const x = first.x + column * first.width;
+    context.moveTo(x, first.y);
+    context.lineTo(x, bottom);
+  }
+  for (let week = 0; week <= 6; week++) {
+    const y = first.y + week * first.height;
+    context.moveTo(first.x, y);
+    context.lineTo(right, y);
+  }
+  context.stroke();
 }
 
 function drawLabel(context: CanvasRenderingContext2D, label: Label, colour: string, weight: number): void {

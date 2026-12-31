@@ -50,8 +50,8 @@ export function listenForGestures(element: HTMLElement, handlers: Handlers): voi
   window.addEventListener('blur', () => recogniser.reset());
   element.addEventListener('contextmenu', (event) => event.preventDefault());
 
-  // A form or dialog laid over the calendar keeps its own scrolling.
-  const inForm = ({ target }: Event) => target instanceof Element && !!target.closest('dialog, form');
+  // A form, dialog or message laid over the calendar keeps its own scrolling.
+  const inForm = ({ target }: Event) => target instanceof Element && !!target.closest('dialog, form, #row-errors');
 
   // The window, not the element: over a button the page must not zoom either.
   window.addEventListener(
