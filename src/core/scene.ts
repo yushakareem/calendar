@@ -1,6 +1,8 @@
 /** What to draw, in screen pixels. No dependency on the browser. */
 import type { YearRange } from './config';
 import { type CalendarDate, addDays, isSameDate, weekdayIndex } from './dates';
+import { type EventPiece, dateBand, layoutMonthEvents } from './event-layout';
+import type { CalendarEvent } from './events';
 import { TEXT_SIZE, dayCell, monthBox, titlePoint, weekdayPoint, withTitle, yearBounds } from './layout';
 import { type Point, type Rect, type View, type Viewport, fitRect, rectToScreen, toScreen } from './view';
 
@@ -17,6 +19,10 @@ export interface DayShape {
   /** False for the greyed days of the neighbouring months. */
   inMonth: boolean;
   isToday: boolean;
+  /** The corner circle that holds the date number; filled for today. */
+  marker: Point & { radius: number };
+  /** How many of the day's events there is no room to draw. */
+  hidden: number;
 }
 
 export interface MonthShape {
@@ -29,6 +35,7 @@ export interface MonthShape {
   weekdays: Label[];
   /** Six weeks of seven days, Monday first. */
   days: DayShape[];
+  events: EventPiece[];
 }
 
 export interface Scene {
@@ -39,6 +46,7 @@ export interface SceneInput {
   range: YearRange;
   today: CalendarDate;
   view: View;
+  events?: readonly CalendarEvent[];
 }
 
 const MONTH_NAMES = [
@@ -55,17 +63,24 @@ export function openingView(range: YearRange, today: CalendarDate, viewport: Vie
   return fitRect(yearBounds(range, year), viewport, OPENING_MARGIN);
 }
 
-export function buildScene({ range, today, view }: SceneInput): Scene {
+export function buildScene({ range, today, view, events = [] }: SceneInput): Scene {
   const months: MonthShape[] = [];
   for (let year = range.firstYear; year <= range.lastYear; year++) {
     for (let month = 1; month <= 12; month++) {
-      months.push(monthShape(range, year, month, today, view));
+      months.push(monthShape(range, year, month, today, view, events));
     }
   }
   return { months };
 }
 
-function monthShape(range: YearRange, year: number, month: number, today: CalendarDate, view: View): MonthShape {
+function monthShape(
+  range: YearRange,
+  year: number,
+  month: number,
+  today: CalendarDate,
+  view: View,
+  events: readonly CalendarEvent[],
+): MonthShape {
   const box = monthBox(range, year, month);
   const label = (text: string, centre: Point, size: number): Label => ({
     text,
@@ -79,14 +94,22 @@ function monthShape(range: YearRange, year: number, month: number, today: Calend
     const date = addDays(gridStart, index);
     const cell = dayCell(box, index);
     const inMonth = date.month === month;
+    const rect = rectToScreen(view, cell);
+    const band = dateBand(view.scale);
+    const marker = { x: rect.x + band.size / 2, y: rect.y + band.size / 2, radius: band.size / 2 };
     return {
       date,
-      rect: rectToScreen(view, cell),
-      label: label(`${date.day}`, { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 }, TEXT_SIZE.day),
+      rect,
+      marker,
+      label: { text: `${date.day}`, x: marker.x, y: marker.y, size: band.numberSize },
       inMonth,
       isToday: inMonth && isSameDate(date, today),
+      hidden: 0,
     };
   });
+
+  const { pieces, hidden } = layoutMonthEvents(days, events, view.scale);
+  days.forEach((day, index) => (day.hidden = hidden[index]));
 
   return {
     year,
@@ -96,6 +119,7 @@ function monthShape(range: YearRange, year: number, month: number, today: Calend
     area: rectToScreen(view, withTitle(box)),
     weekdays: WEEKDAY_NAMES.map((name, column) => label(name, weekdayPoint(box, column), TEXT_SIZE.weekday)),
     days,
+    events: pieces,
   };
 }
 
@@ -104,6 +128,8 @@ export interface Hit {
   month: number;
   /** Set only over a day of this month, not a greyed neighbour. */
   date?: CalendarDate;
+  /** Set only over an event. */
+  eventId?: string;
 }
 
 const contains = (rect: Rect, { x, y }: Point) =>
@@ -114,5 +140,7 @@ export function hitTest(scene: Scene, point: Point): Hit | undefined {
   if (!found) return undefined;
   const { year, month } = found;
   const day = found.days.find((d) => d.inMonth && contains(d.rect, point));
-  return day ? { year, month, date: day.date } : { year, month };
+  if (!day) return { year, month };
+  const piece = found.events.find((p) => contains(p.rect, point));
+  return { year, month, date: day.date, ...(piece && { eventId: piece.eventId }) };
 }
