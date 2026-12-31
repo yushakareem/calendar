@@ -2,8 +2,11 @@ import { createEntrance } from './browser/entrance';
 import { createEventDialog } from './browser/event-dialog';
 import { listenForGestures } from './browser/gestures';
 import { indexedDbStorage } from './browser/key-storage';
+import { createLockSignal } from './browser/lock-signal';
+import { beforeUse, browserPage } from './browser/page-events';
 import { showRowErrors } from './browser/row-errors';
 import { createSurface } from './browser/surface';
+import { createSyncStatus } from './browser/sync-status';
 import { createCamera } from './core/camera';
 import { YEAR_RANGE } from './core/config';
 import type { CalendarDate } from './core/dates';
@@ -13,8 +16,10 @@ import { type Scene, buildScene, hitTest } from './core/scene';
 import { type EventStore, createGuestStore } from './core/store';
 import type { Point } from './core/view';
 import { openFamilyStore } from './family-store';
+import { type LiveRows, createLiveRows } from './live-rows';
 import type { Connection } from './lock/connection-lock';
 import { createFamilyAccess, fetchLockFile } from './lock/family-access';
+import type { SheetStore } from './sheet-store';
 
 /** The date on this device's clock. */
 function currentDate(): CalendarDate {
@@ -29,8 +34,14 @@ const STRAY_PRESS_TIME = 500;
 
 /** Who is using the calendar; nobody at the entrance. */
 let who: 'guest' | 'family' | undefined;
-/** Where their events are. None at the entrance, nor for the family until #11. */
+/** Where their events are; nowhere at the entrance. */
 let store: EventStore | undefined;
+/** The same store when it is the family's sheet, to be disposed of on leaving. */
+let sheet: SheetStore | undefined;
+/** Keeps `rows` up to date with the store. */
+let live: LiveRows | undefined;
+/** Whether the store's rows have arrived; until then nothing is opened or added. */
+let loaded = false;
 /** The store's rows as last listed: what the user has seen. */
 let rows: EventRow[] = [];
 let events: CalendarEvent[] = [];
@@ -64,7 +75,7 @@ function move(change: () => void): void {
   surface.requestRedraw();
 }
 
-const dialog = createEventDialog(YEAR_RANGE, () => void refresh());
+const dialog = createEventDialog(YEAR_RANGE, (change) => live?.apply(change));
 
 /** When a pointer last went down on the calendar. */
 let pressedAt = 0;
@@ -78,7 +89,7 @@ function tap(point: Point): void {
   // Every day cell on the surface is the same size.
   if (scene.months[0].days[0].rect.width < SMALLEST_TAPPABLE_DAY) {
     move(() => camera.showMonth(year, month, performance.now()));
-  } else if (!store) {
+  } else if (!store || !loaded) {
     return;
   } else if (eventId) {
     const row = rows.find((r) => r.id?.trim() === eventId);
@@ -117,18 +128,20 @@ document.querySelector('#add')!.addEventListener('click', () => {
 // A tab left open overnight must move its highlight.
 document.addEventListener('visibilitychange', () => surface.requestRedraw());
 
-/** Lists the store again and draws what it holds. */
-async function refresh(): Promise<void> {
-  const from = store;
-  const listed = from ? await from.list() : [];
-  // The user may have left, or entered elsewhere, while the list was on its way.
-  if (from !== store) return;
+/** The problems last listed, so that a panel the user has closed stays closed. */
+let rowErrors = '[]';
+
+function showRows(listed: EventRow[]): void {
   rows = listed;
   const read = readRows(rows);
   events = read.events;
-  showRowErrors(read.errors);
+  const errors = JSON.stringify(read.errors);
+  if (errors !== rowErrors) showRowErrors(read.errors);
+  rowErrors = errors;
   surface.requestRedraw();
 }
+
+const showSync = createSyncStatus(() => live?.retry());
 
 const controls = document.querySelector<HTMLElement>('#controls')!;
 const addButton = document.querySelector<HTMLElement>('#add')!;
@@ -139,49 +152,81 @@ const WAYS_IN = {
   guest: { label: 'Guest demo', leave: 'Exit' },
   family: { label: 'Yusha Family', leave: 'Lock' },
 };
-const NOT_CONNECTED =
-  'Unlocked, but the connection to the sheet is not built yet. No events are shown, and none can be added.';
 const NOT_REMEMBERED = 'This device could not remember you, so it will ask for the password next time.';
 const NOT_FORGOTTEN =
   "This device could not remove the remembered key. To be sure, clear this site's data in the browser settings.";
 
 /** Shows the calendar with a store's events, under the name of the way in. */
-function enter(as: 'guest' | 'family', next: EventStore | undefined, remarks: string[] = []): void {
+function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = []): void {
   who = as;
   store = next;
+  // Guest events are in this tab; only the family's can change elsewhere or fail to arrive.
+  const family = as === 'family';
   mode.dataset.who = as;
-  // Says so for as long as it is true, after the notice has been put away.
-  const unconnected = as === 'family' && !next ? '\nnot connected' : '';
-  document.querySelector('#mode-label')!.textContent = WAYS_IN[as].label + unconnected;
+  document.querySelector('#mode-label')!.textContent = WAYS_IN[as].label;
   document.querySelector('#leave')!.textContent = WAYS_IN[as].leave;
   document.querySelector('#notice-text')!.textContent = remarks.join('\n');
   notice.hidden = remarks.length === 0;
-  addButton.hidden = !next;
+  loaded = !family;
+  addButton.hidden = !loaded;
   entrance.hide();
   controls.hidden = mode.hidden = false;
-  void refresh();
+  live = createLiveRows({
+    store: next,
+    onRows: showRows,
+    onState: (state) => {
+      if (!family) return;
+      loaded ||= state.status === 'ready';
+      addButton.hidden = !loaded;
+      showSync(state);
+    },
+    page: family ? browserPage : undefined,
+    mayRefresh: () => !lockIfLapsed(),
+  });
+  live.start();
 }
 
 /** The one place the unlocked connection goes. Nothing else here keeps it. */
 function openFamilyCalendar(connection: Connection, notRemembered: boolean): void {
-  const family = openFamilyStore(connection);
-  enter('family', family, [...(family ? [] : [NOT_CONNECTED]), ...(notRemembered ? [NOT_REMEMBERED] : [])]);
+  sheet = openFamilyStore(connection);
+  enter('family', sheet, notRemembered ? [NOT_REMEMBERED] : []);
 }
 
-/** Back to the entrance, with nothing left on the calendar. */
-async function leave(): Promise<void> {
-  const left = who;
-  who = store = undefined;
-  rows = [];
-  events = [];
+/** Back to the entrance, with nothing left on the calendar or in progress. */
+function leave(): void {
+  live?.dispose();
+  sheet?.dispose();
+  who = store = sheet = live = undefined;
   dialog.forget();
   controls.hidden = mode.hidden = notice.hidden = true;
-  void refresh();
-  showRowErrors([]);
+  showSync();
+  showRows([]);
   entrance.show();
-  // Locking also forgets this device.
-  if (left === 'family' && !(await access.lock()) && !who) entrance.show(NOT_FORGOTTEN);
 }
+
+/** The user's own "Exit" or "Lock". Locking also forgets this device, and locks its other tabs. */
+async function leaveByChoice(): Promise<void> {
+  const left = who;
+  leave();
+  if (left !== 'family') return;
+  tellOtherTabs();
+  if (!(await access.lock()) && !who) entrance.show(NOT_FORGOTTEN);
+}
+
+/** A remembered tab left open past its 30 days locks itself. True if it just has. */
+function lockIfLapsed(): boolean {
+  if (who !== 'family' || !access.lapsed()) return false;
+  leave();
+  // Lets straight back in if another tab has since remembered the device again.
+  void entrance.resume();
+  return true;
+}
+
+const tellOtherTabs = createLockSignal(() => {
+  entrance.stopResume();
+  if (who === 'family') leave();
+});
+beforeUse(lockIfLapsed);
 
 const access = createFamilyAccess({
   // Fetched rather than built in, so that a new password applies as soon as it is published.
@@ -196,7 +241,7 @@ const entrance = createEntrance({
   onGuest: () => enter('guest', (guestStore ??= createGuestStore(sampleRows))),
   onFamily: openFamilyCalendar,
 });
-document.querySelector('#leave')!.addEventListener('click', () => void leave());
+document.querySelector('#leave')!.addEventListener('click', () => void leaveByChoice());
 document.querySelector('#notice-ok')!.addEventListener('click', () => (notice.hidden = true));
 entrance.show();
 void entrance.resume();

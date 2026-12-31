@@ -52,6 +52,34 @@ describe('remember me', () => {
     expect(await access.resume()).toEqual(connection);
   });
 
+  it('says when an open tab has outlived its 30 days, whether it remembered or was remembered', async () => {
+    const storage = fakeStorage();
+    const first = setUp({ storage });
+    await first.access.unlock(PASSWORD, true);
+    const later = setUp({ storage });
+    later.clock.time += 10 * DAY;
+    expect(await later.access.resume()).toEqual(connection);
+
+    for (const [{ access, clock }, days] of [[first, 30], [later, 20]] as const) {
+      clock.time += days * DAY - 1;
+      expect(access.lapsed()).toBe(false);
+      clock.time += 1;
+      expect(access.lapsed()).toBe(true);
+    }
+  });
+
+  it('never lapses a tab that was not remembered', async () => {
+    const { access, clock } = setUp();
+    await access.unlock(PASSWORD, false);
+    clock.time += 365 * DAY;
+    expect(access.lapsed()).toBe(false);
+
+    await access.unlock(PASSWORD, true);
+    await access.lock();
+    clock.time += 365 * DAY;
+    expect(access.lapsed()).toBe(false);
+  });
+
   it('asks again after 30 days, and deletes the key', async () => {
     const storage = fakeStorage();
     const { access, clock } = setUp({ storage });

@@ -24,13 +24,13 @@ export function describeEventStore(name: string, open: Open, openBroken?: Open):
   describe(`${name} event store`, () => {
     it('lists the rows it holds', async () => {
       const store = await open([row]);
-      expect(await store.list()).toEqual([row]);
+      expect(await listed(store)).toEqual([full(row)]);
     });
 
     it('lists rows it cannot understand too, so that they can be reported', async () => {
       const bad = { id: 'b', start_date: 'soon', title: '' };
       const store = await open([row, bad]);
-      expect(await store.list()).toEqual([row, bad]);
+      expect(await listed(store)).toEqual([full(row), full(bad)]);
     });
 
     it('gives every row without an id one of its own', async () => {
@@ -45,7 +45,7 @@ export function describeEventStore(name: string, open: Open, openBroken?: Open):
       const store = await open([given]);
       given.title = 'Test: changed';
       Object.assign((await store.list())[0], { title: 'Test: changed' });
-      expect(await store.list()).toEqual([row]);
+      expect(await listed(store)).toEqual([full(row)]);
     });
 
     const values = { start_date: '2027-02-05', start_time: '14:20', duration: '1h 30m', title: 'Test: walk' };
@@ -120,6 +120,7 @@ export function describeEventStore(name: string, open: Open, openBroken?: Open):
       expect(await store.add(values)).toEqual(failure);
       expect(await store.edit(row, values)).toEqual(failure);
       expect(await store.delete(row)).toEqual(failure);
+      await expect(store.list()).rejects.toMatchObject({ refusal: { reason: 'temporary' } });
     });
   });
 }

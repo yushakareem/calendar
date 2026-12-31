@@ -43,6 +43,8 @@ export interface FamilyAccess {
   resume(): Promise<Connection | undefined>;
   /** Forgets this device. False if the remembered key may still be there. */
   lock(): Promise<boolean>;
+  /** Whether this tab was let in for 30 days that are now over. */
+  lapsed(): boolean;
 }
 
 interface Options {
@@ -70,8 +72,11 @@ export function createFamilyAccess({ loadFile, storage, now = Date.now }: Option
 
   /** Whether this device is known to hold a record. */
   let held = false;
+  /** When this tab's remembered access ends; nothing if it was not remembered. */
+  let until: number | undefined;
 
   async function forget(): Promise<boolean> {
+    until = undefined;
     try {
       await within((s) => s.remove());
       held = false;
@@ -82,9 +87,11 @@ export function createFamilyAccess({ loadFile, storage, now = Date.now }: Option
   }
 
   async function remember(key: CryptoKey): Promise<boolean> {
+    const expiresAt = now() + REMEMBER_MS;
     try {
-      await within((s) => s.write({ key, expiresAt: now() + REMEMBER_MS } satisfies Remembered));
+      await within((s) => s.write({ key, expiresAt } satisfies Remembered));
       held = true;
+      until = expiresAt;
       return true;
     } catch {
       await forget();
@@ -142,6 +149,7 @@ export function createFamilyAccess({ loadFile, storage, now = Date.now }: Option
     },
 
     async resume() {
+      until = undefined;
       let record: unknown;
       try {
         record = await within((s) => s.read());
@@ -160,6 +168,7 @@ export function createFamilyAccess({ loadFile, storage, now = Date.now }: Option
       try {
         const connection = await openWithKey(file.locked, record.key);
         if (!connection) await forget();
+        else until = record.expiresAt;
         return connection;
       } catch (error) {
         if (error instanceof LockFileError) return undefined;
@@ -168,6 +177,8 @@ export function createFamilyAccess({ loadFile, storage, now = Date.now }: Option
     },
 
     lock: forget,
+
+    lapsed: () => until !== undefined && now() >= until,
   };
 }
 

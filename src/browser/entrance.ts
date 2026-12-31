@@ -8,6 +8,8 @@ export interface Entrance {
   hide(): void;
   /** Lets a remembered device straight in, unless the user has gone elsewhere first. */
   resume(): Promise<void>;
+  /** Calls off a `resume` that has not yet let anyone in. */
+  stopResume(): void;
 }
 
 interface Options {
@@ -46,6 +48,7 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
   /** Counts visits to the entrance, so that a late answer is not acted on. */
   let visit = 0;
   let busy = false;
+  let stopped = 0;
 
   function say(text: string): void {
     message.textContent = text;
@@ -142,8 +145,12 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
     async resume() {
       if (!secure()) return;
       const from = visit;
+      const before = stopped;
       const connection = await access.resume();
-      if (connection && from === visit) onFamily(connection, false);
+      if (connection && from === visit && before === stopped) onFamily(connection, false);
+    },
+    stopResume() {
+      stopped++;
     },
   };
 }

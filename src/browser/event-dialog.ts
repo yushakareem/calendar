@@ -4,8 +4,10 @@
  */
 import type { YearRange } from '../core/config';
 import { type FormErrors, type FormFields, checkForm, emptyForm, formFromRow } from '../core/event-form';
-import { COLUMNS, type EventRow, readRow } from '../core/events';
-import type { DeleteResult, EventStore, EventValues, SaveResult, StoreFailure } from '../core/store';
+import { type EventRow, readRow } from '../core/events';
+import { refusalText } from '../core/refusal-text';
+import { type DeleteResult, type EventStore, type EventValues, type SaveResult, type StoreFailure, addOnce } from '../core/store';
+import type { Change } from '../live-rows';
 
 export interface EventDialog {
   /** `startDate` is like 2027-01-03, or '' to leave it for the user. */
@@ -24,17 +26,24 @@ type State = 'editing' | 'confirm-delete' | 'confirm-discard' | 'busy';
 /** An id the sheet script accepts. (crypto.randomUUID needs HTTPS.) */
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-const FAILURES: Record<StoreFailure['reason'], (action: 'save' | 'delete') => string> = {
-  temporary: (action) => `Could not ${action}. Check the connection and try again.`,
-  not_found: () => 'This event has been deleted elsewhere. Press Save to add it again.',
-  conflict: (action) =>
-    `This event was changed elsewhere. ${action === 'save' ? 'Save' : 'Delete'} again to ${
-      action === 'save' ? 'replace that version with yours' : 'delete it anyway'
-    }.`,
-};
+function failureText(failure: StoreFailure, action: 'save' | 'delete'): string {
+  switch (failure.reason) {
+    case 'not_found':
+      return 'This event has been deleted elsewhere. Press Save to add it again.';
+    case 'conflict':
+      return `This event was changed elsewhere. ${action === 'save' ? 'Save' : 'Delete'} again to ${
+        action === 'save' ? 'replace that version with yours' : 'delete it anyway'
+      }.`;
+    default:
+      return `Could not ${action}. ${refusalText(failure)}`;
+  }
+}
 
-/** `onChanged` is called when the store's rows may no longer be what was listed. */
-export function createEventDialog(range: YearRange, onChanged: () => void): EventDialog {
+/**
+ * `onChanged` is called when the store's rows may no longer be what was listed,
+ * with the change if the store confirmed one.
+ */
+export function createEventDialog(range: YearRange, onChanged: (change?: Change) => void): EventDialog {
   const dialog = document.querySelector<HTMLDialogElement>('#event-dialog')!;
   const find = <E extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<E>(selector)!;
   const form = find<HTMLFormElement>('#event-form');
@@ -57,6 +66,10 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
   let seen: EventRow | undefined;
   /** The id of the event being added, the same for every retry. */
   let addId = '';
+  /** What has been sent to add it. */
+  let tried: EventValues[] = [];
+  /** Counts what `forget` has thrown away, so that a late answer is not acted on. */
+  let session = 0;
   let initial = '';
   let state: State = 'editing';
   let opener: HTMLElement | undefined;
@@ -145,7 +158,10 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     seen = row;
     find('#event-heading').textContent = row ? 'Edit event' : 'Add event';
     remove.hidden = !row;
-    if (!row) addId = newId();
+    if (!row) {
+      addId = newId();
+      tried = [];
+    }
   }
 
   function open(next: EventStore, row: EventRow | undefined, fields: FormFields): void {
@@ -188,6 +204,8 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     say('');
     setState('busy');
     button.textContent = action === 'save' ? 'Saving…' : 'Deleting…';
+    const from = session;
+    const row = seen;
     let result: SaveResult | DeleteResult;
     try {
       result = await run();
@@ -195,15 +213,17 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
       console.error(error);
       result = { ok: false, reason: 'temporary' };
     }
+    if (from !== session) return;
     setState('editing');
     if (result.ok) {
       close();
-      onChanged();
+      onChanged('row' in result ? { saved: result.row } : { removed: row! });
       return;
     }
-    say(FAILURES[result.reason](action));
+    say(failureText(result, action));
     if (result.reason === 'conflict') {
-      seen = result.current;
+      // Also when adding: an earlier try arrived, and has been changed since.
+      setRow(result.current);
       // A version the rules cannot read would show as an empty form.
       showCurrent.hidden = !readRow(result.current).ok;
     }
@@ -212,12 +232,10 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     (result.reason === 'not_found' ? save : button).focus();
   }
 
-  async function add(values: EventValues): Promise<SaveResult> {
-    const result = await store!.add(values, addId);
-    if (!result.ok || !result.duplicate) return result;
-    // An earlier try did arrive. Make it say what the form says now.
-    const same = COLUMNS.every((c) => c === 'id' || (result.row[c] ?? '') === (values[c] ?? ''));
-    return same ? result : store!.edit(result.row, values);
+  function add(values: EventValues): Promise<SaveResult> {
+    const earlier = [...tried];
+    tried.push(values);
+    return addOnce(store!, addId, values, earlier);
   }
 
   form.addEventListener('submit', (event) => {
@@ -304,8 +322,10 @@ export function createEventDialog(range: YearRange, onChanged: () => void): Even
     openAdd: (next, startDate) => open(next, undefined, emptyForm(startDate)),
     openEdit: (next, row) => open(next, row, formFromRow(row)),
     forget() {
+      session++;
       if (dialog.open) close();
       store = seen = opener = undefined;
+      tried = [];
       initial = '';
       form.reset();
     },
