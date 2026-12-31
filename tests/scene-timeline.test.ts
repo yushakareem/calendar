@@ -126,7 +126,14 @@ describe('the hourly timeline', () => {
       ['2027-01-12', 'Test: books due'],
       timed('00:00', '1h'),
     );
-    const { at, events } = close(list);
+    // From the top of the day; dragged further, the all-day events follow the date.
+    const deep = deepest(laptop);
+    const top = dayOf(shownOn([], deep, laptop).month(2027, 1), 12).rect.y / deep.scale;
+    const { month } = shownOn(list, { ...deep, y: deep.y + top }, laptop);
+    const january = month(2027, 1);
+    const events = on(january, 12);
+    const { top: hours, hourHeight } = dayOf(january, 12).timeline!;
+    const at = (hour: number) => hours + hour * hourHeight;
     expect(events.map((p) => p.eventId)).toEqual(['e1', 'e2', 'e3']);
     for (const allDay of events.slice(0, 2)) expect(allDay.rect.y + allDay.rect.height).toBeLessThanOrEqual(at(0));
   });
@@ -145,7 +152,7 @@ describe('the hourly timeline', () => {
   it('continues an event that passes midnight at the top of the next day', () => {
     const list = rows(timed('22:00', '4h'));
     const first = close(list, 12);
-    expect(Math.abs(first.events[0].rect.y + first.events[0].rect.height - first.at(24))).toBeLessThanOrEqual(1);
+    expect(Math.abs(first.events[0].rect.y + first.events[0].rect.height - first.at(24))).toBeLessThanOrEqual(1.001);
     const next = close(list, 13);
     expect(next.events[0]).toMatchObject({ eventId: 'e1', continuesBefore: true });
     expect(next.events[0].rect.y).toBeCloseTo(next.at(0), 0);

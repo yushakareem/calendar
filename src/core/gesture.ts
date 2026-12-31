@@ -5,9 +5,11 @@ export interface GestureHandlers {
   onDrag(dx: number, dy: number): void;
   /** Zoom by `factor` about `from`, carrying that point to `to`. */
   onPinch(from: Point, to: Point, factor: number): void;
-  /** A click or tap that no second one followed. Never part of a drag or pinch. */
+  /**
+   * A click or tap, reported as the pointer lifts. Never part of a drag or pinch.
+   * A second one close behind in the same place belongs to it, and is not reported.
+   */
   onTap?(point: Point): void;
-  onDoubleTap?(point: Point): void;
 }
 
 /** Runs `run` after `delay` milliseconds, unless the returned function is called. */
@@ -26,16 +28,12 @@ export function createRecogniser(handlers: GestureHandlers, later: Later) {
   const pointers = new Map<number, Pointer>();
   /** Where the only pointer went down, while it may still be a tap. */
   let press: { from: Point; second: boolean } | undefined;
-  let waiting: { point: Point; cancel: () => void } | undefined;
+  /** The last tap, while another would still be part of it. */
+  let recent: { point: Point; forget: () => void } | undefined;
 
-  function cancelTap(): void {
-    waiting?.cancel();
-    waiting = undefined;
-  }
-
-  function report(point: Point): void {
-    waiting = undefined;
-    handlers.onTap?.(point);
+  function forgetTap(): void {
+    recent?.forget();
+    recent = undefined;
   }
 
   const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -45,19 +43,13 @@ export function createRecogniser(handlers: GestureHandlers, later: Later) {
     get active(): number {
       return pointers.size;
     },
-    cancelTap,
+    forgetTap,
     down(id: number, point: Point, kind: string): void {
       if (pointers.size) {
         press = undefined;
-        cancelTap();
+        forgetTap();
       } else {
-        const second = !!waiting && distance(waiting.point, point) <= 3 * slop(kind);
-        // A tap somewhere else does not wait any longer.
-        if (waiting && !second) {
-          waiting.cancel();
-          report(waiting.point);
-        }
-        cancelTap();
+        const second = !!recent && distance(recent.point, point) <= 3 * slop(kind);
         press = { from: point, second };
       }
       pointers.set(id, { kind, at: point });
@@ -90,8 +82,9 @@ export function createRecogniser(handlers: GestureHandlers, later: Later) {
       const { second } = press;
       press = undefined;
       const point = pointer!.at;
-      if (second) handlers.onDoubleTap?.(point);
-      else waiting = { point, cancel: later(() => report(point), DOUBLE_TAP_TIME) };
+      forgetTap();
+      recent = { point, forget: later(() => (recent = undefined), DOUBLE_TAP_TIME) };
+      if (!second) handlers.onTap?.(point);
     },
     cancel(id: number): void {
       if (pointers.delete(id)) press = undefined;
@@ -99,7 +92,7 @@ export function createRecogniser(handlers: GestureHandlers, later: Later) {
     reset(): void {
       pointers.clear();
       press = undefined;
-      cancelTap();
+      forgetTap();
     },
   };
 }

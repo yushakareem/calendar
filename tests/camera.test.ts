@@ -170,13 +170,6 @@ describe('moving to a month', () => {
     settle(c);
     expectShowsMonth(c, laptop, year, month);
   });
-
-  it('says whether going to a month would come closer', () => {
-    const c = createCamera({ range, today, viewport: laptop, reducedMotion: () => true });
-    expect(c.comesCloser(3)).toBe(true);
-    c.showMonth(3, 0);
-    expect(c.comesCloser(3)).toBe(false);
-  });
 });
 
 describe('the year shown', () => {
@@ -361,5 +354,49 @@ describe('when the window changes size', () => {
     const view = c.view;
     c.resize({ width: 0, height: 0 }, today);
     expect(c.view).toEqual(view);
+  });
+});
+
+describe('taps around a move', () => {
+  it('are not taken during it, nor just after it arrives', () => {
+    const c = camera();
+    expect(c.ignoresTaps(0)).toBe(false);
+    c.showMonth(11, 1000);
+    expect(c.flying).toBe(true);
+    expect(c.ignoresTaps(1100)).toBe(true);
+    c.tick(1500);
+    expect(c.flying).toBe(false);
+    expect(c.ignoresTaps(1550)).toBe(true);
+    expect(c.ignoresTaps(1800)).toBe(false);
+  });
+
+  it('are not taken just after a jump, for those who prefer reduced motion', () => {
+    const c = createCamera({ range, today, viewport: laptop, reducedMotion: () => true });
+    c.showWholeYear(1000);
+    expect(c.ignoresTaps(1100)).toBe(true);
+    expect(c.ignoresTaps(1300)).toBe(false);
+  });
+
+  it('are taken again once the user has stopped the move', () => {
+    const c = camera();
+    c.showMonth(11, 1000);
+    c.tick(1100);
+    c.drag(10, 10);
+    expect(c.ignoresTaps(1120)).toBe(false);
+  });
+});
+
+describe('going back to the whole year', () => {
+  it('travels there smoothly', () => {
+    const c = camera();
+    c.showMonth(11, 0);
+    settle(c);
+    const from = c.view;
+    c.showWholeYear(2000);
+    expect(c.view).toEqual(from);
+    expect(c.tick(2200)).toBe(true);
+    expect(c.view.scale).toBeLessThan(from.scale);
+    c.tick(3000);
+    expect(c.view).toEqual(whole(laptop));
   });
 });

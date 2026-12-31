@@ -64,13 +64,26 @@ export interface Timeline {
   labelLeft: number;
   /** Where 00:00 is. */
   top: number;
+  /** Above this is the all-day area; hours dragged there are under it. */
+  shownFrom: number;
+  /** Whether the all-day events stay under the date while the hours are dragged. */
+  pinned: boolean;
   hourHeight: number;
   /** The hour lines that are on screen. */
   hours: HourLine[];
 }
 
-/** The hours of a day cell, starting at `top` (below the date and the all-day events). */
-export function timelineOf(cell: Rect, top: number, opacity: number, viewport?: Viewport): Timeline {
+/**
+ * The hours of a day cell, starting at `top` (below the date and the all-day
+ * events). `lift` is how far down those have been brought to stay in sight.
+ */
+export function timelineOf(
+  cell: Rect,
+  top: number,
+  opacity: number,
+  viewport?: Viewport,
+  { pinned = false, lift = 0 } = {},
+): Timeline {
   const { left, width } = dayColumn(cell, viewport);
   const hourHeight = Math.max(cell.y + cell.height - FOOT - top, 0) / 24;
   const hours: HourLine[] = [];
@@ -82,7 +95,7 @@ export function timelineOf(cell: Rect, top: number, opacity: number, viewport?: 
   }
   const gutter = Math.min(GUTTER, width * 0.2);
   const labelLeft = viewport ? clamp(0, left, left + width - gutter) : left;
-  return { opacity, left, width, gutter, labelLeft, top, hourHeight, hours };
+  return { opacity, left, width, gutter, labelLeft, top, shownFrom: top + lift, pinned, hourHeight, hours };
 }
 
 /** Minutes after midnight under a point of the screen, to the quarter hour below. */

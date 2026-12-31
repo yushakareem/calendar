@@ -1,9 +1,10 @@
 /** How the view moves over the surface: zoom, drag and their limits. No DOM. */
 import type { YearRange } from './config';
-import type { CalendarDate } from './dates';
+import { type CalendarDate, dayNumber, weekdayIndex } from './dates';
+import { type CalendarEvent, lastDate } from './events';
 import { type Arrangement, arrangementFor, dayCell, monthBox, withTitle, yearBounds } from './layout';
-import { openingView } from './scene';
-import { TIMELINE_TO } from './timeline';
+import { buildScene, openingView } from './scene';
+import { TIMELINE_TO, clamp } from './timeline';
 import { NO_INSETS, type Point, type Rect, type View, type Viewport, fitRect, freeArea, viewBetween } from './view';
 import { nearestYear } from './years';
 
@@ -18,9 +19,15 @@ const DAY_ZOOM = 2;
 const FLIGHT_TIME = 450;
 /** The time in which the wheel zoom covers about two thirds of what is left. */
 const GLIDE_TIME = 60;
+/** For this long after a move arrives, a tap may still have been aimed at what was moving. */
+const SETTLE_TIME = 200;
+/** A day without timed events is shown from this hour. */
+const MORNING = 7 * 60;
+/** How long before the first timed event a day is shown from, in minutes. */
+const LEAD = 30;
 
 /** A window and the arrangement that suits it. */
-interface Shape {
+export interface Shape {
   viewport: Viewport;
   arrangement: Arrangement;
 }
@@ -57,17 +64,65 @@ function monthArea(viewport: Viewport): Viewport {
   return { ...viewport, insets: { ...(viewport.insets ?? NO_INSETS), bottom: 0 } };
 }
 
-function monthView({ viewport, arrangement }: Shape, month: number): View {
+export function monthView({ viewport, arrangement }: Shape, month: number): View {
   return fitRect(withTitle(monthBox(arrangement, month)), monthArea(viewport), MONTH_MARGIN);
 }
 
+/** Where going to a month ends. */
+export function monthTarget(shape: Shape, month: number): View {
+  return clampView(monthView(shape, month), shape.viewport, limitsFor(shape));
+}
+
 /** The month whose box and title are nearest to a world point. */
-function monthAt(arrangement: Arrangement, { x, y }: Point): number {
+export function monthAt(arrangement: Arrangement, { x, y }: Point): number {
   const away = (month: number) => {
     const area = withTitle(monthBox(arrangement, month));
     return Math.hypot(Math.max(area.x - x, x - area.x - area.width, 0), Math.max(area.y - y, y - area.y - area.height, 0));
   };
   return Array.from({ length: 12 }, (_, i) => i + 1).reduce((best, month) => (away(month) < away(best) ? month : best));
+}
+
+/** The minute of a day that it is worth showing from. */
+function worthShowing(date: CalendarDate, events: readonly CalendarEvent[]): number {
+  const day = dayNumber(date);
+  const starts = events.flatMap((event) => {
+    const { startTime, start } = event;
+    if (startTime === undefined || day < dayNumber(start) || day > dayNumber(lastDate(event))) return [];
+    // One still going from the day before starts at midnight here.
+    return day === dayNumber(start) ? startTime : 0;
+  });
+  return starts.length ? Math.max(Math.min(...starts) - LEAD, 0) : MORNING;
+}
+
+/**
+ * Where going to a day ends: it fills the width, with its date below the room
+ * kept at the top, and its hours tall enough to show. Where not all of them fit,
+ * it starts from the hour worth showing.
+ */
+function dayView(shape: Shape, date: CalendarDate, today: CalendarDate, events: readonly CalendarEvent[]): View {
+  const { viewport, arrangement } = shape;
+  const { year, month, day } = date;
+  const index = weekdayIndex({ year, month, day: 1 }) + day - 1;
+  const cell = dayCell(arrangement, monthBox(arrangement, month), index);
+  const { top, bottom } = viewport.insets ?? NO_INSETS;
+  const free = freeArea(monthArea(viewport));
+  const limits = limitsFor(shape);
+  const scale = Math.min(Math.max(free.width / cell.width, HOURS_HEIGHT / cell.height), limits.maxScale);
+  const atTop = { x: cell.x + cell.width / 2 - (free.x + free.width / 2) / scale, y: cell.y - top / scale, scale };
+  const height = cell.height * scale;
+  if (top + height <= viewport.height) return clampView(atTop, viewport, limits);
+
+  const scene = buildScene({ year, arrangement, today, view: atTop, viewport, events });
+  const { timeline, rect, heading } = scene.months.find((m) => m.month === month)!.days[index];
+  let shift = 0;
+  if (timeline) {
+    // All-day events that do not stay under the date are passed over too.
+    const passed = timeline.pinned ? 0 : timeline.top - rect.y - heading!.label.size * (14 / 12);
+    shift = passed + (worthShowing(date, events) / 60) * timeline.hourHeight;
+  }
+  // No further than where the day ends above the buttons.
+  shift = clamp(shift, 0, Math.max(top + height - (viewport.height - bottom), 0));
+  return clampView({ ...atTop, y: atTop.y + shift / scale }, viewport, limits);
 }
 
 /**
@@ -123,8 +178,6 @@ function carried(view: View, from: Shape, to: Shape): View {
   return clampView({ x: place.x - now.x / scale, y: place.y - now.y / scale, scale }, to.viewport, limits);
 }
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-
 /** `view` with `point` (screen pixels) staying over the same place, `factor` times as large. */
 function zoomAt(view: View, point: Point, factor: number): View {
   const scale = view.scale * factor;
@@ -171,7 +224,7 @@ interface Glide {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
-function nearestDate(range: YearRange, date: CalendarDate): CalendarDate {
+export function nearestDate(range: YearRange, date: CalendarDate): CalendarDate {
   const year = nearestYear(range, date.year);
   if (year === date.year) return date;
   return year > date.year ? { year, month: 1, day: 1 } : { year, month: 12, day: 31 };
@@ -194,6 +247,7 @@ export function createCamera({ range, today, viewport, reducedMotion = () => fal
   let touched = false;
   let flight: Flight | undefined;
   let glide: Glide | undefined;
+  let arrivedAt = -Infinity;
 
   /** Zooms about `from`, then carries that point to `to`; limits apply to each step. */
   function transform(from: Point, to: Point, factor: number): void {
@@ -211,12 +265,14 @@ export function createCamera({ range, today, viewport, reducedMotion = () => fal
   function flyTo(target: () => View, now: number): void {
     stop();
     touched = true;
-    if (reducedMotion()) view = target();
-    else flight = { from: view, target, start: now };
+    if (reducedMotion()) {
+      view = target();
+      arrivedAt = now;
+    } else flight = { from: view, target, start: now };
   }
 
   function showMonth(month: number, now: number): void {
-    flyTo(() => clampView(monthView(shape, month), shape.viewport, limitsFor(shape)), now);
+    flyTo(() => monthTarget(shape, month), now);
   }
 
   return {
@@ -235,6 +291,14 @@ export function createCamera({ range, today, viewport, reducedMotion = () => fal
     },
     get moving(): boolean {
       return !!(flight || glide);
+    },
+    /** On the way to a year, month or day. */
+    get flying(): boolean {
+      return !!flight;
+    },
+    /** Whether a press now is too close to a move to be a choice of what is under it. */
+    ignoresTaps(now: number): boolean {
+      return !!flight || now - arrivedAt < SETTLE_TIME;
     },
     stop,
     drag(dx: number, dy: number): void {
@@ -265,9 +329,17 @@ export function createCamera({ range, today, viewport, reducedMotion = () => fal
     },
     /** Goes to a month of the year shown. */
     showMonth,
-    /** Whether going to the month would bring its days closer. */
-    comesCloser(month: number): boolean {
-      return view.scale < monthView(shape, month).scale * 0.99;
+    /** Goes to a day of any year in the range; `events` say which hour to show. */
+    showDay(date: CalendarDate, now: number, events: readonly CalendarEvent[]): void {
+      if (date.year !== year) {
+        year = date.year;
+        view = openingView(shape.arrangement, shape.viewport);
+      }
+      flyTo(() => dayView(shape, date, today, events), now);
+    },
+    /** Goes back to the whole of the year shown. */
+    showWholeYear(now: number): void {
+      flyTo(() => openingView(shape.arrangement, shape.viewport), now);
     },
     /** The "Today" button: the month of `date`, or the nearest one in the range. */
     showDate(date: CalendarDate, now: number): void {
@@ -280,7 +352,10 @@ export function createCamera({ range, today, viewport, reducedMotion = () => fal
       if (flight) {
         const t = clamp((now - flight.start) / FLIGHT_TIME, 0, 1);
         view = viewBetween(flight.from, flight.target(), ease(t));
-        if (t === 1) flight = undefined;
+        if (t === 1) {
+          arrivedAt = flight.start + FLIGHT_TIME;
+          flight = undefined;
+        }
       }
       if (glide) {
         const share = 1 - Math.exp(-Math.max(now - glide.last, 0) / GLIDE_TIME);

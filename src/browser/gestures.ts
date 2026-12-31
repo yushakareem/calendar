@@ -1,6 +1,6 @@
 /**
  * Turns mouse, touch, trackpad and wheel input on an element into drags, pinches,
- * zooms, taps and double taps. Points are in the element's CSS pixels.
+ * zooms and taps. Points are in the element's CSS pixels.
  */
 import { type GestureHandlers, createRecogniser, wheelFactor } from '../core/gesture';
 import type { Point } from '../core/view';
@@ -49,6 +49,9 @@ export function listenForGestures(element: HTMLElement, handlers: Handlers): voi
   element.addEventListener('lostpointercapture', (event) => recogniser.cancel(event.pointerId));
   window.addEventListener('blur', () => recogniser.reset());
   element.addEventListener('contextmenu', (event) => event.preventDefault());
+  // A tap acts as the finger lifts. Without this the browser's own click would
+  // follow, and land on whatever the tap has just opened.
+  element.addEventListener('touchend', (event) => event.preventDefault(), { passive: false });
 
   // The entrance, a form, dialog or message over the calendar keeps its own scrolling.
   const inForm = ({ target }: Event) => target instanceof Element && !!target.closest('#entrance, dialog, form, #row-errors');
@@ -61,7 +64,7 @@ export function listenForGestures(element: HTMLElement, handlers: Handlers): voi
       if (inForm(event) && !event.ctrlKey) return;
       event.preventDefault();
       if (inForm(event)) return;
-      recogniser.cancelTap();
+      recogniser.forgetTap();
       handlers.onWheelZoom(pointOf(event), wheelFactor(event, element.clientHeight));
     },
     { passive: false },
@@ -75,7 +78,7 @@ export function listenForGestures(element: HTMLElement, handlers: Handlers): voi
     const gesture = event as GestureEvent;
     if (event.type === 'gesturechange' && !recogniser.active && gesture.scale > 0) {
       const at = pointOf(gesture);
-      recogniser.cancelTap();
+      recogniser.forgetTap();
       handlers.onPinch(at, at, gesture.scale / scale);
     }
     scale = gesture.scale || 1;

@@ -11,7 +11,7 @@ import type { Change } from '../live-rows';
 
 export interface EventDialog {
   /** `startDate` is like 2027-01-03, or '' to leave it for the user. */
-  openAdd(store: EventStore, startDate: string): void;
+  openAdd(store: EventStore, startDate: string, startTime?: string): void;
   /** `row` as the store listed it. */
   openEdit(store: EventStore, row: EventRow): void;
   /** Closes it and drops the store and everything that was in the form. */
@@ -20,6 +20,9 @@ export interface EventDialog {
   /** When it last closed, on the clock of performance.now(). */
   readonly closedAt: number;
 }
+
+/** How long the form takes no taps after it opens, in milliseconds. */
+const FRESH_TIME = 300;
 
 type State = 'editing' | 'confirm-delete' | 'confirm-discard' | 'busy';
 
@@ -174,6 +177,9 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
     fill(fields);
     fitToViewport();
     dialog.showModal();
+    // The second tap of a double tap must not press anything that has just appeared.
+    dialog.classList.add('fresh');
+    window.setTimeout(() => dialog.classList.remove('fresh'), FRESH_TIME);
     dialog.scrollTop = 0;
     input('title').focus();
   }
@@ -319,7 +325,7 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
   window.visualViewport?.addEventListener('scroll', fitToViewport);
 
   return {
-    openAdd: (next, startDate) => open(next, undefined, emptyForm(startDate)),
+    openAdd: (next, startDate, startTime = '') => open(next, undefined, { ...emptyForm(startDate), startTime }),
     openEdit: (next, row) => open(next, row, formFromRow(row)),
     forget() {
       session++;

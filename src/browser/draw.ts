@@ -2,7 +2,7 @@
 import type { DayShape, Label, MonthShape, Scene } from '../core/scene';
 import { type Viewport, isOnScreen } from '../core/view';
 import { drawEvents } from './draw-events';
-import { drawHeading, drawHourLabels, drawHours, drawMore } from './draw-timeline';
+import { drawAllDayArea, drawHeading, drawHourLabels, drawHours, drawMore } from './draw-timeline';
 
 const COLOURS = {
   background: '#eceef1',
@@ -55,9 +55,12 @@ function drawMonth(context: CanvasRenderingContext2D, viewport: Viewport, month:
   }
 
   for (const day of month.days) drawHours(context, day, viewport);
-  drawEvents(context, month.events, viewport);
-  drawMore(context, month.more, viewport);
+  drawEvents(context, month.events.filter((piece) => !piece.allDay), viewport);
+  // Hours dragged up pass under the all-day events, which follow the date.
   for (const day of month.days) drawHourLabels(context, day, viewport);
+  for (const day of month.days) drawAllDayArea(context, day, viewport);
+  drawEvents(context, month.events.filter((piece) => piece.allDay), viewport);
+  drawMore(context, month.more, viewport);
   for (const day of month.days) drawHeading(context, day, viewport);
 }
 

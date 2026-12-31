@@ -36,7 +36,8 @@
   <body>
     <canvas id="surface"></canvas>
     <div id="safe-area"></div>
-    <nav id="year-control" aria-label="Year" hidden>
+    <nav id="year-control" aria-label="Year, month and day" hidden>
+      <button type="button" id="back" hidden><span aria-hidden="true">&#x2039;</span> <span id="back-label"></span></button>
       <button type="button" id="year-previous" aria-label="Previous year">&#x2039;</button>
       <span id="year-label" role="status"></span>
       <button type="button" id="year-next" aria-label="Next year">&#x203A;</button>

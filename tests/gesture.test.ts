@@ -10,7 +10,6 @@ function recogniser() {
       onDrag: (dx, dy) => log.push(['drag', dx, dy]),
       onPinch: (from, to, factor) => log.push(['pinch', from, to, factor]),
       onTap: (p) => log.push(['tap', p]),
-      onDoubleTap: (p) => log.push(['double', p]),
     },
     (run) => {
       timers.push(run);
@@ -26,32 +25,37 @@ function recogniser() {
 }
 
 describe('click and tap', () => {
-  it('reports a tap once no second one has followed', () => {
-    const { log, wait, tap } = recogniser();
+  it('reports a tap at once', () => {
+    const { log, tap } = recogniser();
     tap(10, 20);
-    expect(log).toEqual([]);
-    wait();
     expect(log).toEqual([['tap', { x: 10, y: 20 }]]);
   });
 
-  it('reports two quick taps as one double tap and no single tap', () => {
-    const { log, wait, tap } = recogniser();
+  it('reports a double tap as one tap, and a third quick one not at all', () => {
+    const { log, tap } = recogniser();
     tap(10, 20);
     tap(12, 21);
+    tap(11, 20);
+    expect(log).toEqual([['tap', { x: 10, y: 20 }]]);
+  });
+
+  it('takes a tap in the same place again once a moment has passed', () => {
+    const { log, wait, tap } = recogniser();
+    tap(10, 20);
     wait();
-    expect(log).toEqual([['double', { x: 12, y: 21 }]]);
+    tap(10, 20);
+    expect(log.map((e) => e[0])).toEqual(['tap', 'tap']);
   });
 
   it('allows a finger to land further off the second time than a mouse', () => {
     const touch = recogniser();
     touch.tap(10, 20, 'touch');
     touch.tap(30, 20, 'touch');
-    expect(touch.log.map((e) => e[0])).toEqual(['double']);
+    expect(touch.log).toHaveLength(1);
     const mouse = recogniser();
     mouse.tap(10, 20);
     mouse.tap(30, 20);
-    mouse.wait();
-    expect(mouse.log.map((e) => e[0])).toEqual(['tap', 'tap']);
+    expect(mouse.log).toHaveLength(2);
   });
 
   it('ignores the wobble of a finger', () => {
@@ -63,12 +67,12 @@ describe('click and tap', () => {
     expect(log.map((e) => e[0])).toEqual(['tap']);
   });
 
-  it('drops a waiting tap when asked, as when the view moves by other means', () => {
-    const { r, log, wait, tap } = recogniser();
+  it('takes the next tap after the view has moved by other means', () => {
+    const { r, log, tap } = recogniser();
     tap(10, 20);
-    r.cancelTap();
-    wait();
-    expect(log).toEqual([]);
+    r.forgetTap();
+    tap(10, 20);
+    expect(log).toHaveLength(2);
   });
 });
 

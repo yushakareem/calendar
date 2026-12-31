@@ -85,7 +85,7 @@ export interface SceneInput {
   events?: readonly CalendarEvent[];
 }
 
-const MONTH_NAMES = [
+export const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
@@ -211,7 +211,7 @@ export interface Hit {
   time?: number;
 }
 
-const contains = (rect: Rect, { x, y }: Point) =>
+export const contains = (rect: Rect, { x, y }: Point) =>
   x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
 
 export function hitTest(scene: Scene, point: Point): Hit | undefined {
@@ -223,10 +223,12 @@ export function hitTest(scene: Scene, point: Point): Hit | undefined {
   const hit: Hit = { year, month, date: day.date };
   const { heading, timeline } = day;
   if (heading && heading.opacity >= 0.5 && contains(heading.rect, point)) return hit;
+  // Hours dragged up under the all-day area are not there to be clicked.
+  const above = !!timeline && point.y < timeline.shownFrom;
   // The last drawn is on top. One still faint is not yet there to be clicked.
   for (let i = found.events.length - 1; i >= 0; i--) {
-    const { rect, eventId, opacity = 1 } = found.events[i];
-    if (opacity >= 0.5 && contains(rect, point)) {
+    const { rect, eventId, opacity = 1, allDay } = found.events[i];
+    if (opacity >= 0.5 && (!above || allDay) && contains(rect, point)) {
       hit.eventId = eventId;
       break;
     }

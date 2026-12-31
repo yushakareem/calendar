@@ -47,6 +47,8 @@ export interface EventPiece {
   detail?: PieceText;
   /** Below 1 while an event that had no room fades in; absent otherwise. */
   opacity?: number;
+  /** Set among the hours for an all-day one, which is drawn over them. */
+  allDay?: boolean;
   /** The event goes on beyond this edge. */
   continuesBefore: boolean;
   continuesAfter: boolean;
@@ -76,6 +78,11 @@ export interface MonthEvents {
   /** For each cell, its hours, once they start to show. Only for cells on screen. */
   timelines: (Timeline | undefined)[];
 }
+
+/** The space above the hours for all-day events is at least this high, to be tapped. */
+const ALL_DAY_ROOM = 44;
+/** All-day events stay under the date only while they leave this much of the screen to the hours. */
+const PINNED_SHARE = 0.4;
 
 /** Lines of text grow with a taller day by this much at most. */
 const LARGEST_GROWTH = 1.5;
@@ -253,6 +260,28 @@ export function layoutMonthEvents(
       if (crowded) limits[column] = Math.max(rows - 1, 0);
     }
 
+    // Among the hours, the all-day events follow the date down the day.
+    const tallest = Math.max(
+      ...ownDays.map(({ column }) => {
+        const barRows = barsOn(column).map((bar) => bar.row + 1);
+        return Math.min(Math.max(0, ...barRows) + itemsIn[column].filter((item) => item.from < 0).length, rows);
+      }),
+    );
+    const kept = viewport?.insets?.top ?? 0;
+    const cell = week[0].rect;
+    const headingTop = Math.min(Math.max(cell.y, kept), cell.y + cell.height - size.bandHeight);
+    const stripHeight = Math.max(size.bandHeight + tallest * size.pitch, ALL_DAY_ROOM);
+    const pinned = !!viewport && stripHeight <= viewport.height * PINNED_SHARE;
+    const lift = pinned ? Math.max(Math.min(headingTop - cell.y, cell.height - stripHeight), 0) * share : 0;
+    const pin = (shape: EventPiece) => {
+      if (share === 0) return;
+      shape.allDay = true;
+      shape.rect = { ...shape.rect, y: shape.rect.y + lift };
+      if (shape.title) shape.title.y += lift;
+      if (shape.detail) shape.detail.y += lift;
+    };
+    const firstBar = pieces.length;
+
     // A bar breaks off where its row is given to "+N more", and takes up again after.
     for (const { event, first, last, row, from, to } of weekBars) {
       let open: number | undefined;
@@ -269,6 +298,8 @@ export function layoutMonthEvents(
         }
       }
     }
+
+    pieces.slice(firstBar).forEach(pin);
 
     for (const { day, column, number } of ownDays) {
       const items = itemsIn[column];
@@ -345,12 +376,16 @@ export function layoutMonthEvents(
       waiting.slice(0, spareRows.length).forEach((item, i) => {
         used.add(spareRows[i]);
         const shape = piece(item.event, day.rect, day.rect, { top: top(spareRows[i]), extra: 0 }, item);
-        pieces.push({ ...shape, opacity: share });
-        inRows.set(item.event, pieces[pieces.length - 1]);
+        const faded = { ...shape, opacity: share };
+        // One that is all day on this day only is pinned with the others below.
+        if (!allDay.some((own) => own.event === item.event)) pin(faded);
+        pieces.push(faded);
+        inRows.set(item.event, faded);
       });
 
-      const allDayBottom = day.rect.y + size.bandHeight + (used.size ? Math.max(...used) + 1 : 0) * size.pitch;
-      const timeline = timelineOf(day.rect, allDayBottom, share, viewport);
+      const rowsUsed = used.size ? Math.max(...used) + 1 : 0;
+      const allDayBottom = day.rect.y + Math.max(size.bandHeight + rowsUsed * size.pitch, ALL_DAY_ROOM);
+      const timeline = timelineOf(day.rect, allDayBottom, share, viewport, { pinned, lift });
       timelines[start + column] = timeline;
       const { left, width } = dayColumn(day.rect, viewport);
       const inColumn = (rect: Rect): Rect =>
@@ -363,23 +398,24 @@ export function layoutMonthEvents(
         const rect = inColumn(shape.rect);
         if (shape.title) shape.title.x += rect.x - shape.rect.x;
         shape.rect = rect;
+        pin(shape);
       }
       if (label) {
         label.rect = inColumn(label.rect);
         // With more all-day events than rows the label stays, counting those alone.
+        if (overflow) label.rect.y += lift;
         if (!overflow) label.opacity = 1 - share;
         else if (share >= 0.5) label.text = `+${overflow} more`;
       }
 
       // While the top of a long event is above the date heading, its text moves down.
-      const kept = viewport?.insets?.top ?? 0;
-      const headingTop = Math.min(Math.max(day.rect.y, kept), day.rect.y + day.rect.height - size.bandHeight);
       const headingBottom = viewport ? headingTop + size.bandHeight : -Infinity;
+      const covered = lift ? Math.max(headingBottom, timeline.shownFrom) : headingBottom;
       const slots = placeSideBySide(timed);
       timed.forEach((item, i) => {
         const target = inHours(item, slotRect(timeline, slots[i], size.inset));
         const labelsEnd = viewport ? timeline.labelLeft + timeline.gutter : -Infinity;
-        keepInSight(target, labelsEnd + 4, headingBottom);
+        keepInSight(target, labelsEnd + 4, covered);
         const current = inRows.get(item.event);
         if (current) Object.assign(current, between(current, target, share));
         else pieces.push({ ...between(target, target, share), opacity: share });

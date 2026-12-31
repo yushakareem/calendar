@@ -63,6 +63,11 @@
   cursor: pointer; touch-action: manipulation;
 }
 #year-control button[aria-disabled="true"] { color: #c5cad1; cursor: default; }
+#year-control #back { display: flex; align-items: center; gap: 8px; padding: 0 18px 0 14px; font-size: 17px; font-weight: 600; white-space: nowrap; }
+#back > [aria-hidden] { font-size: 24px; font-weight: 400; }
+#year-control.changed { animation: control-change 0.2s ease-out; }
+@keyframes control-change { from { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { #year-control.changed { animation: none; } }
 #year-label { min-width: 3.5em; text-align: center; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /*
@@ -103,6 +108,7 @@
   overflow: auto; overscroll-behavior: contain; scroll-padding-bottom: 130px;
   border: 0; border-radius: 16px; background: #ffffff; box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
 }
+#event-dialog.fresh > * { pointer-events: none; }
 #event-dialog::backdrop { background: rgb(31 35 40 / 0.35); }
 #event-dialog h2 { margin: 0; padding: 16px 16px 8px; font-size: 18px; }
 #event-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0 16px 12px; border: 0; }

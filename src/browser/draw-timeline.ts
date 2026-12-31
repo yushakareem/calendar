@@ -33,16 +33,17 @@ export function drawHours(context: CanvasRenderingContext2D, { rect, timeline }:
 /** The hour labels, over any event that has been dragged under them. */
 export function drawHourLabels(context: CanvasRenderingContext2D, { rect, timeline }: DayShape, viewport: Viewport): void {
   if (!timeline || !isOnScreen(rect, viewport)) return;
-  const { gutter, labelLeft, top, opacity, hours } = timeline;
+  const { gutter, labelLeft, shownFrom, opacity, hours } = timeline;
   context.save();
   context.globalAlpha = opacity;
   context.fillStyle = COLOURS.heading;
-  context.fillRect(labelLeft, top, gutter - 1, rect.y + rect.height - top - 1);
+  context.fillRect(labelLeft, shownFrom, gutter - 1, rect.y + rect.height - shownFrom - 1);
   context.textAlign = 'right';
   context.textBaseline = 'top';
   context.font = `500 11px ${FONT}`;
   context.fillStyle = COLOURS.hour;
   for (const hour of hours) {
+    if (hour.y < shownFrom - 1) continue;
     context.globalAlpha = opacity * hour.opacity;
     context.fillText(hour.text, labelLeft + gutter - 6, hour.y + 1);
   }
@@ -75,6 +76,19 @@ export function drawMore(context: CanvasRenderingContext2D, labels: MoreLabel[],
       context.fillText(text, x, middle);
     }
   }
+  context.restore();
+}
+
+/** The ground of the all-day events, where hours have been dragged up under them. */
+export function drawAllDayArea(context: CanvasRenderingContext2D, { timeline, heading }: DayShape, viewport: Viewport): void {
+  if (!timeline || !heading || timeline.shownFrom - timeline.top < 1 || !isOnScreen(heading.rect, viewport)) return;
+  const { x, y, width } = heading.rect;
+  context.save();
+  context.globalAlpha = timeline.opacity;
+  context.fillStyle = COLOURS.heading;
+  context.fillRect(x, y, width, timeline.shownFrom - y);
+  context.fillStyle = COLOURS.line;
+  context.fillRect(x, timeline.shownFrom - 1, width, 1);
   context.restore();
 }
 
