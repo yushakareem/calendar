@@ -26,12 +26,110 @@
         box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); cursor: pointer; touch-action: manipulation;
       }
     </style>
+    <link rel="stylesheet" href="/src/browser/forms.css" />
   </head>
   <body>
     <canvas id="surface"></canvas>
-    <div id="controls">
+    <div id="mode" hidden>
+      <span id="mode-label"></span>
+      <button type="button" id="leave">Exit</button>
+    </div>
+    <div id="controls" hidden>
+      <button type="button" id="add" aria-label="Add event" title="Add event">+</button>
       <button type="button" id="today">Today</button>
     </div>
+
+    <main id="entrance">
+      <div class="card">
+        <h1>Calendar</h1>
+        <button type="button" id="enter-guest" class="primary">Guest</button>
+        <p class="note">A demo with invented events. Changes are not kept.</p>
+        <button type="button" id="enter-family" aria-describedby="family-note" aria-controls="family-step" aria-expanded="false">Yusha Family</button>
+        <p class="note" id="family-note">Not available yet</p>
+        <section id="family-step" aria-live="polite" hidden>
+          <p>Yusha Family is not available yet. Choose Guest to try the calendar.</p>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="event-dialog" aria-labelledby="event-heading">
+      <form id="event-form" novalidate autocomplete="off">
+        <h2 id="event-heading"></h2>
+        <fieldset id="event-fields">
+          <div class="field">
+            <label for="field-title">Title</label>
+            <input type="text" id="field-title" name="title" maxlength="500" data-field="title" />
+            <p class="field-error" id="error-title" data-error="title" hidden></p>
+          </div>
+          <div class="field">
+            <label for="field-start">Start date</label>
+            <input type="date" id="field-start" name="startDate" data-field="startDate" />
+            <p class="field-error" id="error-startDate" data-error="startDate" hidden></p>
+          </div>
+          <div class="field">
+            <label for="field-end">End date <small>(optional)</small></label>
+            <div class="row">
+              <input type="date" id="field-end" name="endDate" data-field="endDate" />
+              <button type="button" data-clear="endDate" aria-label="Clear end date">Clear</button>
+            </div>
+            <p class="field-error" id="error-endDate" data-error="endDate" hidden></p>
+          </div>
+          <p class="note" id="all-day-note" hidden>All day: an event with an end date has no start time or duration.</p>
+          <div class="field timed">
+            <label for="field-time">Start time <small>(optional)</small></label>
+            <div class="row">
+              <input type="time" id="field-time" name="startTime" data-field="startTime" />
+              <button type="button" data-clear="startTime" aria-label="Clear start time">Clear</button>
+            </div>
+            <p class="field-error" id="error-startTime" data-error="startTime" hidden></p>
+          </div>
+          <div class="field timed" role="group" aria-labelledby="duration-label">
+            <span id="duration-label">Duration <small>(optional)</small></span>
+            <div class="row">
+              <input type="number" name="hours" min="0" max="168" inputmode="numeric" data-field="duration" aria-label="Hours" />
+              <span>h</span>
+              <input type="number" name="minutes" min="0" inputmode="numeric" data-field="duration" aria-label="Minutes" />
+              <span>min</span>
+            </div>
+            <p class="field-error" id="error-duration" data-error="duration" hidden></p>
+          </div>
+          <div class="field" role="radiogroup" aria-labelledby="colour-label">
+            <span id="colour-label">Colour</span>
+            <div class="swatches">
+              <label class="swatch blue"><input type="radio" name="colour" value="blue" checked /><span>Blue</span></label>
+              <label class="swatch red"><input type="radio" name="colour" value="red" /><span>Red</span></label>
+              <label class="swatch orange"><input type="radio" name="colour" value="orange" /><span>Orange</span></label>
+              <label class="swatch green"><input type="radio" name="colour" value="green" /><span>Green</span></label>
+              <label class="swatch purple"><input type="radio" name="colour" value="purple" /><span>Purple</span></label>
+              <label class="swatch grey"><input type="radio" name="colour" value="grey" /><span>Grey</span></label>
+            </div>
+          </div>
+        </fieldset>
+        <div id="form-footer">
+          <p id="form-message" role="alert" hidden></p>
+          <button type="button" id="show-current" hidden>Show that version</button>
+          <div class="actions" data-actions="editing">
+            <button type="button" id="delete" class="danger">Delete</button>
+            <span class="spacer"></span>
+            <button type="button" id="cancel">Cancel</button>
+            <button type="submit" id="save" class="primary">Save</button>
+          </div>
+          <div class="actions" data-actions="confirm-delete" hidden>
+            <span class="question">Delete this event?</span>
+            <button type="button" data-back>Keep it</button>
+            <span class="spacer"></span>
+            <button type="button" id="confirm-delete" class="danger">Delete event</button>
+          </div>
+          <div class="actions" data-actions="confirm-discard" hidden>
+            <span class="question">Discard your changes?</span>
+            <button type="button" id="discard" class="danger">Discard</button>
+            <span class="spacer"></span>
+            <button type="button" data-back>Keep editing</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
