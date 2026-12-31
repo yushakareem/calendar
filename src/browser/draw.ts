@@ -1,6 +1,6 @@
 /** Paints a scene onto a 2D canvas context, in CSS pixels. */
 import type { Label, MonthShape, Scene } from '../core/scene';
-import type { Viewport } from '../core/view';
+import { type Viewport, isOnScreen } from '../core/view';
 
 const COLOURS = {
   background: '#eceef1',
@@ -19,10 +19,10 @@ export function drawScene(context: CanvasRenderingContext2D, viewport: Viewport,
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  for (const month of scene.months) drawMonth(context, month);
+  for (const month of scene.months) drawMonth(context, viewport, month);
 }
 
-function drawMonth(context: CanvasRenderingContext2D, month: MonthShape): void {
+function drawMonth(context: CanvasRenderingContext2D, viewport: Viewport, month: MonthShape): void {
   const { box } = month;
   context.fillStyle = COLOURS.box;
   context.beginPath();
@@ -33,6 +33,7 @@ function drawMonth(context: CanvasRenderingContext2D, month: MonthShape): void {
   for (const weekday of month.weekdays) drawLabel(context, weekday, COLOURS.weekday, 500);
 
   for (const day of month.days) {
+    if (!isOnScreen(day.rect, viewport)) continue;
     if (day.isToday) {
       const { rect } = day;
       context.fillStyle = COLOURS.today;

@@ -43,3 +43,21 @@ export function fitRect(rect: Rect, viewport: Viewport, margin: number): View {
     scale,
   };
 }
+
+/**
+ * A step of the way from one view to another, `t` running from 0 to 1. The scale
+ * changes by equal ratios, and a zoom homes in on one fixed point.
+ */
+export function viewBetween(from: View, to: View, t: number): View {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const scale = from.scale * (to.scale / from.scale) ** t;
+  const span = 1 / to.scale - 1 / from.scale;
+  const along = Math.abs(span) * from.scale < 1e-9 ? t : (1 / scale - 1 / from.scale) / span;
+  return { x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along, scale };
+}
+
+/** Whether any of `rect`, in screen pixels, is within the viewport. */
+export function isOnScreen({ x, y, width, height }: Rect, viewport: Viewport): boolean {
+  return x < viewport.width && y < viewport.height && x + width > 0 && y + height > 0;
+}

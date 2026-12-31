@@ -2,7 +2,7 @@
 import type { YearRange } from './config';
 import { type CalendarDate, addDays, isSameDate, weekdayIndex } from './dates';
 import { TEXT_SIZE, dayCell, monthBox, titlePoint, weekdayPoint, withTitle, yearBounds } from './layout';
-import { type Point, type Rect, type View, type Viewport, fitRect, rectToScreen, toScreen } from './view';
+import { type Point, type Rect, type View, type Viewport, fitRect, isOnScreen, rectToScreen, toScreen } from './view';
 
 /** A piece of text centred on (x, y), with a font size of `size` pixels. */
 export interface Label extends Point {
@@ -39,6 +39,8 @@ export interface SceneInput {
   range: YearRange;
   today: CalendarDate;
   view: View;
+  /** When given, months wholly off screen are left out. */
+  viewport?: Viewport;
 }
 
 const MONTH_NAMES = [
@@ -55,10 +57,11 @@ export function openingView(range: YearRange, today: CalendarDate, viewport: Vie
   return fitRect(yearBounds(range, year), viewport, OPENING_MARGIN);
 }
 
-export function buildScene({ range, today, view }: SceneInput): Scene {
+export function buildScene({ range, today, view, viewport }: SceneInput): Scene {
   const months: MonthShape[] = [];
   for (let year = range.firstYear; year <= range.lastYear; year++) {
     for (let month = 1; month <= 12; month++) {
+      if (viewport && !isOnScreen(rectToScreen(view, withTitle(monthBox(range, year, month))), viewport)) continue;
       months.push(monthShape(range, year, month, today, view));
     }
   }
