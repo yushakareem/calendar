@@ -2,6 +2,7 @@
 import type { DayShape, Label, MonthShape, Scene } from '../core/scene';
 import { type Viewport, isOnScreen } from '../core/view';
 import { drawEvents } from './draw-events';
+import { drawHeading, drawHourLabels, drawHours, drawMore } from './draw-timeline';
 
 const COLOURS = {
   background: '#eceef1',
@@ -37,7 +38,8 @@ function drawMonth(context: CanvasRenderingContext2D, viewport: Viewport, month:
   drawCellBorders(context, month.days);
 
   for (const day of month.days) {
-    if (!isOnScreen(day.rect, viewport)) continue;
+    if (!isOnScreen(day.rect, viewport) || day.numberOpacity === 0) continue;
+    context.globalAlpha = day.numberOpacity;
     if (day.isToday) {
       const { x, y, radius } = day.marker;
       context.fillStyle = COLOURS.today;
@@ -49,9 +51,14 @@ function drawMonth(context: CanvasRenderingContext2D, viewport: Viewport, month:
     // Today's number is a little smaller, to sit inside its circle.
     const label = day.isToday ? { ...day.label, size: day.label.size * 0.85 } : day.label;
     drawLabel(context, label, colour, day.isToday ? 700 : 400);
+    context.globalAlpha = 1;
   }
 
-  drawEvents(context, month.events);
+  for (const day of month.days) drawHours(context, day, viewport);
+  drawEvents(context, month.events, viewport);
+  drawMore(context, month.more, viewport);
+  for (const day of month.days) drawHourLabels(context, day, viewport);
+  for (const day of month.days) drawHeading(context, day, viewport);
 }
 
 /** One path for the whole grid, so that shared edges are not painted twice. */
