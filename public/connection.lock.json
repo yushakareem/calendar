@@ -1,0 +1,16 @@
+{
+  "format": "calendar-connection",
+  "version": 1,
+  "kdf": {
+    "name": "PBKDF2",
+    "hash": "SHA-256",
+    "iterations": 600000,
+    "salt": "TOa3z3Sq/IbBnWI/fnSPeQ=="
+  },
+  "cipher": {
+    "name": "AES-GCM",
+    "length": 256,
+    "iv": "xsoYxC1zp5osjgoE"
+  },
+  "data": "ahnHpz7BJL+V9Pi+u8KFd2fP4d6H8Rav+AIt1n9YDSMKAcfXOFOIctvUWc0cf9Ye8iRK2t2KofGsjZ2Rjwn+jV0lsozonOYQBvsRUyRxlbN41nFVSyS6DWtpgiVOKcool/JyANCOzD+S9U7jPV1s3w57kSC/zB3+wP95xovxunRgsOsK2zhXAVw1Pd2PCDk0iGbSBhijYxrDdqsHYgj97KYDIXP0w8r+zdZbkcL/lmZsQjLw/yAVG551i9v0ag=="
+}
