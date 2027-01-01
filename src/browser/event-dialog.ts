@@ -2,18 +2,23 @@
  * The form that adds, edits and deletes an event, in any event store. Text from
  * rows only ever reaches the page as input values and text content.
  */
+import { NO_CATEGORY, categoryKey, readCategories } from '../core/categories';
 import type { YearRange } from '../core/config';
 import { type FormErrors, type FormFields, checkForm, emptyForm, formFromRow } from '../core/event-form';
 import { type EventRow, readRow } from '../core/events';
 import { refusalText } from '../core/refusal-text';
 import { type DeleteResult, type EventStore, type EventValues, type SaveResult, type StoreFailure, addOnce } from '../core/store';
 import type { Change } from '../live-rows';
+import { type CalendarData, createCategoryEditor } from './category-editor';
+import { swatch } from './swatch';
 
 export interface EventDialog {
   /** `startDate` is like 2027-01-03, or '' to leave it for the user. */
   openAdd(store: EventStore, startDate: string, startTime?: string): void;
   /** `row` as the store listed it. */
   openEdit(store: EventStore, row: EventRow): void;
+  /** The store has listed something new. */
+  update(): void;
   /** Closes it and drops the store and everything that was in the form. */
   forget(): void;
   readonly isOpen: boolean;
@@ -29,8 +34,10 @@ type State = 'editing' | 'confirm-delete' | 'confirm-discard' | 'busy';
 /** An id the sheet script accepts. (crypto.randomUUID needs HTTPS.) */
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-function failureText(failure: StoreFailure, action: 'save' | 'delete'): string {
+function failureText(failure: StoreFailure, action: 'save' | 'delete', category: string): string {
   switch (failure.reason) {
+    case 'unknown_category':
+      return `“${category}” is no longer a category: it was renamed or deleted elsewhere. Choose another and save.`;
     case 'not_found':
       return 'This event has been deleted elsewhere. Press Save to add it again.';
     case 'conflict':
@@ -46,13 +53,20 @@ function failureText(failure: StoreFailure, action: 'save' | 'delete'): string {
  * `onChanged` is called when the store's rows may no longer be what was listed,
  * with the change if the store confirmed one.
  */
-export function createEventDialog(range: YearRange, onChanged: (change?: Change) => void): EventDialog {
+export function createEventDialog(
+  range: YearRange,
+  onChanged: (change?: Change) => void,
+  data: () => CalendarData,
+): EventDialog {
   const dialog = document.querySelector<HTMLDialogElement>('#event-dialog')!;
   const find = <E extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<E>(selector)!;
   const form = find<HTMLFormElement>('#event-form');
   const fieldset = find<HTMLFieldSetElement>('#event-fields');
   const input = (name: keyof FormFields) => form.elements.namedItem(name) as HTMLInputElement;
-  const colours = form.elements.namedItem('colour') as RadioNodeList;
+  const choices = find('#category-choices');
+  const categoryNote = find('#category-note');
+  const editCategories = find<HTMLButtonElement>('#edit-categories');
+  const categoryView = find<HTMLFormElement>('#category-view');
   const save = find<HTMLButtonElement>('#save');
   const remove = find<HTMLButtonElement>('#delete');
   const confirmRemove = find<HTMLButtonElement>('#confirm-delete');
@@ -73,7 +87,10 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
   let tried: EventValues[] = [];
   /** Counts what `forget` has thrown away, so that a late answer is not acted on. */
   let session = 0;
-  let initial = '';
+  /** The fields as they were filled in. */
+  let initial: FormFields = emptyForm();
+  /** The choices on show, as text, to tell whether they differ. */
+  let offered = '';
   let state: State = 'editing';
   let opener: HTMLElement | undefined;
   let closedAt = -Infinity;
@@ -86,14 +103,15 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
     startTime: input('startTime').value,
     hours: input('hours').value,
     minutes: input('minutes').value,
-    colour: colours.value as FormFields['colour'],
+    category: choices.querySelector<HTMLInputElement>(':checked')?.value ?? '',
   });
 
   /** A half-typed date, time or number reads as '', which must not pass for empty. */
   const incomplete = (name: keyof FormFields) => input(name).validity.badInput;
 
+  const values = (fields: FormFields) => JSON.stringify({ ...fields, category: categoryKey(fields.category) });
   const isDirty = () =>
-    JSON.stringify(read()) !== initial ||
+    values(read()) !== values(initial) ||
     (['startDate', 'endDate', 'startTime', 'hours', 'minutes'] as const).some(incomplete);
 
   function fill(fields: FormFields): void {
@@ -101,11 +119,101 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
     for (const name of ['title', 'startDate', 'endDate', 'startTime', 'hours', 'minutes'] as const) {
       input(name).value = fields[name];
     }
-    colours.value = fields.colour;
-    initial = JSON.stringify(read());
+    offer(fields.category);
+    initial = read();
     showErrors({});
     updateTimed();
   }
+
+  /** The category a choice differs from if the user has made one. */
+  const basis = () => categoryKey(seen?.category === '-' ? '' : seen?.category);
+  const untouched = () => categoryKey(read().category) === basis();
+
+  /** Lists the categories, with `chosen` selected even if it is not among them. */
+  function offer(chosen: string): void {
+    const { list } = readCategories(data().categories);
+    const key = categoryKey(chosen);
+    const listed = !key || list.some((c) => categoryKey(c.name) === key);
+    const options = [
+      { value: '', text: NO_CATEGORY, colour: 'grey' as const },
+      ...list.map((c) => ({ value: c.name, text: c.name, colour: c.colour })),
+      // Typed into the sheet, or renamed or deleted elsewhere: kept until another is chosen.
+      ...(listed ? [] : [{ value: chosen, text: `${chosen} (not in the list)`, colour: 'grey' as const }]),
+    ];
+    const text = JSON.stringify(options);
+    if (text !== offered) {
+      offered = text;
+      const focused = choices.contains(document.activeElement);
+      choices.replaceChildren(...options.map((o) => swatch('category', o.value, o.text, o.colour)));
+      if (focused) editCategories.focus();
+    }
+    for (const input of choices.querySelectorAll('input')) input.checked = categoryKey(input.value) === key;
+    categoryNote.hidden = listed;
+    categoryNote.textContent = listed
+      ? ''
+      : key === basis()
+        ? `“${chosen}” is not in the list of categories. It is kept unless you choose another.`
+        : `“${chosen}” is no longer in the list. Choose a category.`;
+  }
+
+  /**
+   * The categories, or the event's own, have changed. While the user has not
+   * chosen one, the choice follows the event.
+   */
+  function update(): void {
+    if (!dialog.open) return;
+    editor.update();
+    const follows = !!seen && untouched();
+    const now = follows ? data().rows.find((row) => row.id === seen!.id) : undefined;
+    if (now && (now.category ?? '') !== (seen!.category ?? '')) {
+      seen = { ...seen, category: now.category };
+      initial = { ...initial, category: now.category ?? '' };
+      offer(now.category ?? '');
+    } else offer(read().category);
+  }
+
+  /** A category has been renamed or deleted here, and the form goes with it. */
+  function renamed(from: string, to: string): void {
+    const moved = (name: string | undefined) => (categoryKey(name) === categoryKey(from) ? to : (name ?? ''));
+    const chosen = moved(read().category);
+    if (seen) seen = { ...seen, category: moved(seen.category) };
+    initial = { ...initial, category: moved(initial.category) };
+    // The new name is not in the list until the change is applied.
+    offer(chosen);
+    categoryNote.hidden = true;
+  }
+
+  /** The second tap of a double tap must not press anything that has just appeared. */
+  function guard(): void {
+    dialog.classList.add('fresh');
+    window.setTimeout(() => dialog.classList.remove('fresh'), FRESH_TIME);
+  }
+
+  function showCategories(visible: boolean): void {
+    form.hidden = visible;
+    categoryView.hidden = !visible;
+    dialog.setAttribute('aria-labelledby', visible ? 'category-heading' : 'event-heading');
+    dialog.scrollTop = 0;
+  }
+
+  const editor = createCategoryEditor(categoryView, {
+    data,
+    onRenamed: renamed,
+    onChanged,
+    onShown: guard,
+    onDone: () => {
+      showCategories(false);
+      guard();
+      offer(read().category);
+      editCategories.focus();
+    },
+  });
+
+  editCategories.addEventListener('click', () => {
+    if (state !== 'editing') return;
+    showCategories(true);
+    editor.show(store!);
+  });
 
   /** An end date makes the event all-day. */
   function updateTimed(): void {
@@ -158,7 +266,12 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
   }
 
   function setRow(row: EventRow | undefined): void {
+    const follows = !!row && dialog.open && untouched();
     seen = row;
+    if (follows) {
+      initial = { ...initial, category: row.category ?? '' };
+      offer(row.category ?? '');
+    }
     find('#event-heading').textContent = row ? 'Edit event' : 'Add event';
     remove.hidden = !row;
     if (!row) {
@@ -171,15 +284,15 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
     if (dialog.open) return;
     store = next;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    editor.reset();
+    showCategories(false);
     setRow(row);
     setState('editing');
-    say('');
+    say(data().outdated ? refusalText({ reason: 'outdated_script' }) : '');
     fill(fields);
     fitToViewport();
     dialog.showModal();
-    // The second tap of a double tap must not press anything that has just appeared.
-    dialog.classList.add('fresh');
-    window.setTimeout(() => dialog.classList.remove('fresh'), FRESH_TIME);
+    guard();
     dialog.scrollTop = 0;
     input('title').focus();
   }
@@ -226,7 +339,7 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
       onChanged('row' in result ? { saved: result.row } : { removed: row! });
       return;
     }
-    say(failureText(result, action));
+    say(failureText(result, action, read().category));
     if (result.reason === 'conflict') {
       // Also when adding: an earlier try arrived, and has been changed since.
       setRow(result.current);
@@ -257,9 +370,9 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
     }
     showErrors(errors);
     if (!checked.ok || Object.keys(errors).length) return;
-    const { values } = checked;
+    const { values: sent } = checked;
     const row = seen;
-    void change('save', () => (row ? store!.edit(row, values) : add(values)));
+    void change('save', () => (row ? store!.edit(row, sent) : add(sent)));
   });
 
   form.addEventListener('input', (event) => {
@@ -296,15 +409,20 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
   find('#cancel').addEventListener('click', requestClose);
   find('#discard').addEventListener('click', close);
 
+  function escape(): void {
+    if (categoryView.hidden) requestClose();
+    else editor.back();
+  }
+
   // Escape is taken at the key: a browser may not let a second "cancel" be refused.
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    requestClose();
+    escape();
   });
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
-    requestClose();
+    escape();
   });
   dialog.addEventListener('close', () => {
     // Closed by the browser, not by us: nothing typed may be lost that way.
@@ -327,12 +445,17 @@ export function createEventDialog(range: YearRange, onChanged: (change?: Change)
   return {
     openAdd: (next, startDate, startTime = '') => open(next, undefined, { ...emptyForm(startDate), startTime }),
     openEdit: (next, row) => open(next, row, formFromRow(row)),
+    update,
     forget() {
       session++;
+      editor.reset();
       if (dialog.open) close();
       store = seen = opener = undefined;
       tried = [];
-      initial = '';
+      initial = emptyForm();
+      offered = '';
+      choices.replaceChildren();
+      categoryNote.textContent = '';
       form.reset();
     },
     get isOpen() {

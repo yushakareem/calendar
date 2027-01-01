@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dateCell, HEADER, KEY, load, timeCell } from './sheet-fakes';
 
-const lunch = ['lunch-0001', '2027-01-03', '', '14:20', '1h 30m', 'Lunch', 'blue'];
+const lunch = ['lunch-0001', '2027-01-03', '', '14:20', '1h 30m', 'Lunch', 'blue', ''];
 const text = (row: string[]) => Object.fromEntries(HEADER.map((name, i) => [name, row[i]]));
 /** A sheet row as the script itself stores it: every value plain text. */
 const stored = (row: string[]) => row.map((v) => ({ value: v, display: v, format: '@', formula: '' }));
@@ -9,7 +9,7 @@ const stored = (row: string[]) => row.map((v) => ({ value: v, display: v, format
 describe('who may ask', () => {
   it('lists events for the right key, as JSON', () => {
     const app = load({ rows: [stored(lunch)] });
-    expect(app.send({ op: 'list' })).toEqual({ ok: true, events: [text(lunch)] });
+    expect(app.send({ op: 'list' })).toEqual({ ok: true, events: [text(lunch)], categories: [] });
     expect(app.raw(JSON.stringify({ key: KEY, op: 'list' })).mimeType).toBe('application/json');
   });
 
@@ -41,7 +41,7 @@ describe('who may ask', () => {
 
 /** Lists a sheet holding one row with `value` in `column`, and returns what comes back for it. */
 const listed = (column: string, value: unknown) => {
-  const row: any[] = stored(['row-id-01', '2027-01-03', '', '', '', 'Lunch', '']);
+  const row: any[] = stored(['row-id-01', '2027-01-03', '', '', '', 'Lunch', '', '']);
   row[HEADER.indexOf(column)] = typeof value === 'string' ? stored([value])[0] : value;
   return load({ rows: [row] }).send({ op: 'list' }).events[0][column];
 };
@@ -51,8 +51,8 @@ describe('listing', () => {
     const app = load({
       tabs: {
         Events: [
-          ['Title', 'notes', ' color ', 'Start Date', 'duration', 'ID', 'start_time', 'end_date'],
-          ['Lunch', 'bring cake', 'blue', '2027-01-03', '1h 30m', 'lunch-0001', '14:20', ''],
+          ['Title', 'notes', ' color ', 'Start Date', 'duration', 'ID', 'start_time', 'end_date', 'Category'],
+          ['Lunch', 'bring cake', 'blue', '2027-01-03', '1h 30m', 'lunch-0001', '14:20', '', ''],
         ].map(stored),
       },
     });
@@ -123,7 +123,7 @@ describe('listing', () => {
   });
 
   it('skips completely empty rows', () => {
-    const blank = ['', '', '', '', '', '', ''];
+    const blank = ['', '', '', '', '', '', '', ''];
     const app = load({ rows: [stored(blank), stored(lunch), stored(['', ' ', '', '', '', '', ''])] });
     expect(app.send({ op: 'list' }).events).toEqual([text(lunch)]);
     expect(app.writes).toEqual([]);
@@ -131,7 +131,7 @@ describe('listing', () => {
 });
 
 describe('ids', () => {
-  const unnamed = (title: string, id = '') => [id, '2027-01-03', '', '', '', title, ''];
+  const unnamed = (title: string, id = '') => [id, '2027-01-03', '', '', '', title, '', ''];
   const ids = (app: ReturnType<typeof load>) => app.send({ op: 'list' }).events.map((e: { id: string }) => e.id);
 
   it('takes no lock and writes nothing when every row has its own id', () => {
@@ -180,8 +180,8 @@ describe('adding', () => {
     const app = load({ rows: [stored(lunch)] });
     const event = { start_date: '2027-03-04', end_date: '', start_time: '09:00', duration: '45m', title: 'Dentist' };
     const reply = app.send({ op: 'add', event });
-    expect(reply).toEqual({ ok: true, event: { ...event, id: 'generated-1', color: '' } });
-    expect(app.cells()[2]).toEqual(stored(['generated-1', '2027-03-04', '', '09:00', '45m', 'Dentist', '']));
+    expect(reply).toEqual({ ok: true, event: { ...event, id: 'generated-1', color: '', category: '' } });
+    expect(app.cells()[2]).toEqual(stored(['generated-1', '2027-03-04', '', '09:00', '45m', 'Dentist', '', '']));
     expect(app.writes.every((w) => w.locked)).toBe(true);
     expect(app.send({ op: 'list' }).events[1]).toEqual(reply.event);
   });
@@ -206,7 +206,7 @@ describe('adding', () => {
   it('keeps the other columns of the sheet as they were', () => {
     const app = load({ tabs: { Events: [stored(['notes', ...HEADER])] } });
     app.send({ op: 'add', event: newEvent });
-    expect(app.shown()).toEqual([['', 'generated-1', '2027-01-03', '', '14:20', '1h 30m', 'Lunch', 'blue']]);
+    expect(app.shown()).toEqual([['', 'generated-1', '2027-01-03', '', '14:20', '1h 30m', 'Lunch', 'blue', '']]);
   });
 
   it('makes room when the sheet has no empty row left', () => {
@@ -224,7 +224,7 @@ describe('adding', () => {
 });
 
 describe('editing and deleting', () => {
-  const dinner = ['dinner-001', '2027-01-04', '', '19:00', '', 'Dinner', ''];
+  const dinner = ['dinner-001', '2027-01-04', '', '19:00', '', 'Dinner', '', ''];
   const sheet = () => load({ rows: [stored(lunch), stored(dinner)] });
   const changed = { ...newEvent, title: 'Long lunch', duration: '2h' };
 
@@ -232,13 +232,13 @@ describe('editing and deleting', () => {
     const app = sheet();
     const reply = app.send({ op: 'edit', previous: text(lunch), event: changed });
     expect(reply).toEqual({ ok: true, event: { ...changed, id: 'lunch-0001' } });
-    expect(app.shown()).toEqual([['lunch-0001', '2027-01-03', '', '14:20', '2h', 'Long lunch', 'blue'], dinner]);
+    expect(app.shown()).toEqual([['lunch-0001', '2027-01-03', '', '14:20', '2h', 'Long lunch', 'blue', ''], dinner]);
     expect(app.writes.every((w) => w.locked)).toBe(true);
   });
 
   it('turns typed dates and times into plain text when the row is edited', () => {
     const app = load({
-      rows: [['lunch-0001', dateCell('2027-01-03', '3/1/2027'), '', timeCell('14:20:00'), '1 hr 30 mins', 'Lunch ', 'blue']],
+      rows: [['lunch-0001', dateCell('2027-01-03', '3/1/2027'), '', timeCell('14:20:00'), '1 hr 30 mins', 'Lunch ', 'blue', stored([''])[0]]],
     });
     const [seen] = app.send({ op: 'list' }).events;
     expect(app.send({ op: 'edit', previous: seen, event: newEvent }).ok).toBe(true);
@@ -290,7 +290,7 @@ describe('editing and deleting', () => {
   });
 
   it('changes the matching row when an id has been copied since it was seen', () => {
-    const copy = ['lunch-0001', '2027-05-05', '', '', '', 'Copied then changed', ''];
+    const copy = ['lunch-0001', '2027-05-05', '', '', '', 'Copied then changed', '', ''];
     const app = load({ rows: [stored(copy), stored(lunch)] });
     expect(app.send({ op: 'delete', previous: text(lunch) })).toEqual({ ok: true });
     expect(app.shown()).toEqual([copy]);

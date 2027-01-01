@@ -127,20 +127,15 @@
             </div>
             <p class="field-error" id="error-duration" data-error="duration" hidden></p>
           </div>
-          <div class="field" role="radiogroup" aria-labelledby="colour-label">
-            <span id="colour-label">Colour</span>
-            <div class="swatches">
-              <label class="swatch blue"><input type="radio" name="colour" value="blue" checked /><span>Blue</span></label>
-              <label class="swatch red"><input type="radio" name="colour" value="red" /><span>Red</span></label>
-              <label class="swatch orange"><input type="radio" name="colour" value="orange" /><span>Orange</span></label>
-              <label class="swatch green"><input type="radio" name="colour" value="green" /><span>Green</span></label>
-              <label class="swatch purple"><input type="radio" name="colour" value="purple" /><span>Purple</span></label>
-              <label class="swatch grey"><input type="radio" name="colour" value="grey" /><span>Grey</span></label>
-            </div>
+          <div class="field" role="radiogroup" aria-labelledby="category-label" aria-describedby="category-note">
+            <span id="category-label">Category</span>
+            <div class="swatches" id="category-choices"></div>
+            <p class="note" id="category-note" hidden></p>
+            <button type="button" id="edit-categories">Edit categories</button>
           </div>
         </fieldset>
-        <div id="form-footer">
-          <p id="form-message" role="alert" hidden></p>
+        <div id="form-footer" class="footer">
+          <p id="form-message" class="form-message" role="alert" hidden></p>
           <button type="button" id="show-current" hidden>Show that version</button>
           <div class="actions" data-actions="editing">
             <button type="button" id="delete" class="danger">Delete</button>
@@ -157,6 +152,50 @@
           <div class="actions" data-actions="confirm-discard" hidden>
             <span class="question">Discard your changes?</span>
             <button type="button" id="discard" class="danger">Discard</button>
+            <span class="spacer"></span>
+            <button type="button" data-back>Keep editing</button>
+          </div>
+        </div>
+      </form>
+      <form id="category-view" novalidate autocomplete="off" hidden>
+        <h2 id="category-heading">Edit categories</h2>
+        <div class="category-body">
+          <ul id="category-list"></ul>
+          <p class="note" id="category-empty">There are no categories yet.</p>
+          <button type="button" id="category-add">Add category</button>
+          <fieldset id="category-fields" hidden>
+            <div class="field">
+              <label for="category-name">Name</label>
+              <input type="text" id="category-name" maxlength="40" />
+              <p class="field-error" id="error-category" hidden></p>
+            </div>
+            <div class="field" role="radiogroup" aria-labelledby="category-colour-label">
+              <span id="category-colour-label">Colour</span>
+              <div class="swatches" id="category-colours"></div>
+            </div>
+          </fieldset>
+        </div>
+        <div class="footer">
+          <p id="category-message" class="form-message" role="alert" hidden></p>
+          <div class="actions" data-actions="list">
+            <span class="spacer"></span>
+            <button type="button" id="category-done" class="primary">Done</button>
+          </div>
+          <div class="actions" data-actions="editing" hidden>
+            <button type="button" id="category-delete" class="danger">Delete</button>
+            <span class="spacer"></span>
+            <button type="button" id="category-cancel">Cancel</button>
+            <button type="submit" id="category-save" class="primary">Save</button>
+          </div>
+          <div class="actions" data-actions="confirm-delete" hidden>
+            <span class="question" id="category-question" role="status"></span>
+            <button type="button" data-back>Keep it</button>
+            <span class="spacer"></span>
+            <button type="button" id="category-confirm-delete" class="danger">Delete category</button>
+          </div>
+          <div class="actions" data-actions="confirm-discard" hidden>
+            <span class="question">Discard your changes?</span>
+            <button type="button" id="category-discard" class="danger">Discard</button>
             <span class="spacer"></span>
             <button type="button" data-back>Keep editing</button>
           </div>

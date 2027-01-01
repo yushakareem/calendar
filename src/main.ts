@@ -10,10 +10,11 @@ import { createSyncStatus } from './browser/sync-status';
 import { watchWindow } from './browser/window-shape';
 import { createYearControl } from './browser/year-control';
 import { createCamera } from './core/camera';
+import { type Category, readCategories } from './core/categories';
 import { YEAR_RANGE } from './core/config';
 import type { CalendarDate } from './core/dates';
 import { type CalendarEvent, type EventRow, readRows } from './core/events';
-import { sampleRows } from './core/sample-events';
+import { sampleCategories, sampleRows } from './core/sample-events';
 import { type Level, type Place, type Step, addDate, placeShown, stepAfterSaving, tapStep } from './core/levels';
 import { type Scene, buildScene } from './core/scene';
 import { type EventStore, createGuestStore } from './core/store';
@@ -45,6 +46,9 @@ let live: LiveRows | undefined;
 let loaded = false;
 /** The store's rows as last listed: what the user has seen. */
 let rows: EventRow[] = [];
+let categories: Category[] = [];
+/** Whether the sheet's script is older than the calendar, and has no categories. */
+let outdated = false;
 let events: CalendarEvent[] = [];
 
 const canvas = document.querySelector<HTMLCanvasElement>('#surface')!;
@@ -99,14 +103,18 @@ const yearControl = createYearControl(YEAR_RANGE, (year) => move(() => camera.sh
 /** The day the open form was asked for from a day, to stay on once it is saved. */
 let formDay: CalendarDate | undefined;
 
-const dialog = createEventDialog(YEAR_RANGE, (change) => {
-  live?.apply(change);
-  if (!change || !('saved' in change)) return;
-  // What was just saved should be in front of the user.
-  const step = stepAfterSaving(YEAR_RANGE, place, formDay, change.saved);
-  if (step?.kind === 'day') move(() => camera.showDay(step.date, performance.now(), events));
-  else if (step) move(() => camera.showYear(step.year));
-});
+const dialog = createEventDialog(
+  YEAR_RANGE,
+  (change) => {
+    live?.apply(change);
+    if (!change || !('saved' in change)) return;
+    // What was just saved should be in front of the user.
+    const step = stepAfterSaving(YEAR_RANGE, place, formDay, change.saved);
+    if (step?.kind === 'day') move(() => camera.showDay(step.date, performance.now(), events));
+    else if (step) move(() => camera.showYear(step.year));
+  },
+  () => ({ rows, categories, outdated }),
+);
 
 /** When a pointer last went down on the calendar, and whether that was too close to a move. */
 let pressedAt = 0;
@@ -171,15 +179,18 @@ document.querySelector('#add')!.addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => surface.requestRedraw());
 
 /** The problems last listed, so that a panel the user has closed stays closed. */
-let rowErrors = '[]';
+let rowErrors = '[[],[]]';
 
-function showRows(listed: EventRow[]): void {
+function showRows(listed: EventRow[], listedCategories: Category[]): void {
   rows = listed;
-  const read = readRows(rows);
+  categories = listedCategories;
+  const read = readRows(rows, categories);
   events = read.events;
-  const errors = JSON.stringify(read.errors);
-  if (errors !== rowErrors) showRowErrors(read.errors);
+  const { problems } = readCategories(categories);
+  const errors = JSON.stringify([read.errors, problems]);
+  if (errors !== rowErrors) showRowErrors(read.errors, problems);
   rowErrors = errors;
+  dialog.update();
   surface.requestRedraw();
 }
 
@@ -218,6 +229,10 @@ function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = [])
     onRows: showRows,
     onState: (state) => {
       if (!family) return;
+      if (state.status === 'ready') {
+        outdated = !!state.outdated;
+        dialog.update();
+      }
       loaded ||= state.status === 'ready';
       addButton.hidden = !loaded;
       showSync(state);
@@ -242,7 +257,8 @@ function leave(): void {
   dialog.forget();
   controls.hidden = mode.hidden = notice.hidden = yearControl.element.hidden = true;
   showSync();
-  showRows([]);
+  outdated = false;
+  showRows([], []);
   entrance.show();
 }
 
@@ -280,7 +296,7 @@ const access = createFamilyAccess({
 let guestStore: EventStore | undefined;
 const entrance = createEntrance({
   access,
-  onGuest: () => enter('guest', (guestStore ??= createGuestStore(sampleRows))),
+  onGuest: () => enter('guest', (guestStore ??= createGuestStore(sampleRows, sampleCategories))),
   onFamily: openFamilyCalendar,
 });
 document.querySelector('#leave')!.addEventListener('click', () => void leaveByChoice());

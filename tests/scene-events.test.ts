@@ -43,7 +43,7 @@ describe('detail grows with the size on screen', () => {
   const piece = (scale: number, list = dentist) => on(show(list, scale).month(2027, 1), 12)[0];
 
   it('far out, is a coloured mark in its day', () => {
-    expect(piece(YEAR)).toMatchObject({ eventId: 'e1', colour: 'blue' });
+    expect(piece(YEAR)).toMatchObject({ eventId: 'e1', colour: 'grey' });
     expect(piece(YEAR).title).toBeUndefined();
     expect(piece(YEAR).detail).toBeUndefined();
   });
@@ -284,5 +284,16 @@ describe('the sample events', () => {
     const all = [2027, 2028].flatMap((year) => Array.from({ length: 12 }, (_, i) => month(year, i + 1)));
     const drawn = new Set(all.flatMap((m) => m.events.map((p) => p.eventId)));
     expect(drawn.size).toBe(sampleRows.length);
+  });
+});
+
+describe('the colour of a piece', () => {
+  const list = rows(['2027-01-12', 'Test: walk', { category: 'Work' }], ['2027-01-13', 'Test: swim']);
+  const { events } = readRows(list, [{ name: 'Work', color: 'teal' }]);
+
+  it.each([YEAR, MONTH, WEEK, 12])('is its category colour, or grey, at scale %d', (scale) => {
+    const scene = buildScene({ year: 2027, arrangement, today, view: { x: 0, y: 0, scale }, events });
+    const pieces = scene.months[0].events;
+    expect(new Set(pieces.map((p) => `${p.eventId} ${p.colour}`))).toEqual(new Set(['e1 teal', 'e2 grey']));
   });
 });

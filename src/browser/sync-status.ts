@@ -7,7 +7,7 @@ const clock = (time: number) =>
 
 function textOf(state: SyncState): string {
   if (state.status === 'loading') return 'Loading events…';
-  if (state.status === 'ready') return '';
+  if (state.status === 'ready') return state.outdated ? refusalText({ reason: 'outdated_script' }) : '';
   if (state.since === undefined) return `Could not load the events. ${refusalText(state.refusal)}`;
   const why = state.refusal.reason === 'temporary' ? '' : `\n${refusalText(state.refusal)}`;
   return `Could not refresh. Last updated ${clock(state.since)}.${why}`;

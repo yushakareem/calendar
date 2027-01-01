@@ -1,7 +1,7 @@
 /** The event form's fields, and the event rules as a form user meets them. No DOM. */
 import type { YearRange } from './config';
 import { dayNumber } from './dates';
-import { type CalendarEvent, type EventColour, type EventRow, lastDate, readRow } from './events';
+import { type CalendarEvent, type EventRow, lastDate, readRow } from './events';
 import type { EventValues } from './store';
 
 /** What the form holds, as its inputs give it: '' for nothing. */
@@ -12,7 +12,8 @@ export interface FormFields {
   startTime: string;
   hours: string;
   minutes: string;
-  colour: EventColour;
+  /** The category's name; '' for none. */
+  category: string;
 }
 
 export type FormField = 'title' | 'startDate' | 'endDate' | 'startTime' | 'duration';
@@ -20,14 +21,14 @@ export type FormErrors = Partial<Record<FormField, string>>;
 export type FormResult = { ok: true; values: EventValues } | { ok: false; errors: FormErrors };
 
 export function emptyForm(startDate = ''): FormFields {
-  return { title: '', startDate, endDate: '', startTime: '', hours: '', minutes: '', colour: 'blue' };
+  return { title: '', startDate, endDate: '', startTime: '', hours: '', minutes: '', category: '' };
 }
 
 /** The fields for a row that the event rules can read. */
 export function formFromRow(row: EventRow): FormFields {
   const result = readRow(row);
   if (!result.ok) return emptyForm();
-  const { title, start, end, startTime, duration, color } = result.event;
+  const { title, start, end, startTime, duration } = result.event;
   const pad = (n: number) => String(n).padStart(2, '0');
   const date = ({ year, month, day }: CalendarEvent['start']) => `${year}-${pad(month)}-${pad(day)}`;
   return {
@@ -37,7 +38,7 @@ export function formFromRow(row: EventRow): FormFields {
     startTime: startTime === undefined ? '' : `${pad(Math.floor(startTime / 60))}:${pad(startTime % 60)}`,
     hours: duration && duration >= 60 ? `${Math.floor(duration / 60)}` : '',
     minutes: duration && duration % 60 ? `${duration % 60}` : '',
-    colour: color,
+    category: row.category?.trim() === '-' ? '' : (row.category?.trim() ?? ''),
   };
 }
 
@@ -86,7 +87,7 @@ export function checkForm(fields: FormFields, range: YearRange): FormResult {
     end_date: fields.endDate,
     start_time: timed ? fields.startTime : '',
     duration: timed ? durationText(fields.hours, fields.minutes) : '',
-    color: fields.colour,
+    category: fields.category,
   };
 
   const errors: FormErrors = {};

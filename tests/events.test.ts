@@ -14,21 +14,17 @@ const error = (extra: EventRow) => {
 };
 
 describe('a row that can be understood', () => {
-  it('becomes an all-day blue event from a date and a title alone', () => {
+  it('becomes an all-day grey event from a date and a title alone', () => {
     expect(event({})).toEqual({
       id: 'a',
       title: 'Test: dentist appointment',
       start: { year: 2027, month: 1, day: 3 },
-      color: 'blue',
+      colour: 'grey',
     });
   });
 
-  it('reads the start time, duration and colour', () => {
-    expect(event({ start_time: '14:20', duration: '1h 30m', color: 'Green' })).toMatchObject({
-      startTime: 14 * 60 + 20,
-      duration: 90,
-      color: 'green',
-    });
+  it('reads the start time and duration', () => {
+    expect(event({ start_time: '14:20', duration: '1h 30m' })).toMatchObject({ startTime: 14 * 60 + 20, duration: 90 });
   });
 
   it.each([
@@ -45,8 +41,8 @@ describe('a row that can be understood', () => {
   });
 
   it.each(['', '  ', '-'])('takes "%s" to mean no value', (none) => {
-    const read = event({ end_date: none, start_time: none, duration: none, color: none });
-    expect(Object.keys(read).sort()).toEqual(['color', 'id', 'start', 'title']);
+    const read = event({ end_date: none, start_time: none, duration: none, category: none });
+    expect(Object.keys(read).sort()).toEqual(['colour', 'id', 'start', 'title']);
   });
 
   it('keeps a start time that has no duration', () => {
@@ -84,7 +80,6 @@ describe('a row that cannot be understood', () => {
     [{ duration: '1h' }, /duration needs a start_time/],
     [{ end_date: '2027-01-09', start_time: '09:00' }, /end_date/],
     [{ end_date: '2027-01-09', duration: '1h' }, /end_date/],
-    [{ color: 'mauve' }, /color "mauve"/],
   ])('says why: %j', (extra, message) => {
     expect(error(extra)).toMatch(message);
   });
@@ -97,5 +92,31 @@ describe('many rows', () => {
     expect(errors).toEqual([
       { number: 2, title: 'Test: dentist appointment', message: expect.stringMatching(/start_date/) },
     ]);
+  });
+});
+
+describe('an event and its category', () => {
+  const categories = [
+    { name: 'Work', color: 'dark orange' },
+    { name: 'Home', color: 'Maroon' },
+  ];
+  const colours = (rows: EventRow[]) => readRows(rows, categories).events.map((e) => e.colour);
+
+  it('takes the colour of its category, matched whatever the capitals and spaces', () => {
+    expect(colours([{ ...base, category: 'Work' }, { ...base, category: ' home ' }])).toEqual(['dark orange', 'maroon']);
+  });
+
+  it('is shown grey and reported when the category is not in the list', () => {
+    const { events, errors } = readRows([{ ...base, category: 'Garden' }], categories);
+    expect(events).toMatchObject([{ colour: 'grey' }]);
+    expect(errors).toEqual([
+      { number: 1, title: 'Test: dentist appointment', message: 'category "Garden" is not in the list, so it is shown grey' },
+    ]);
+  });
+
+  it('ignores the former colour column', () => {
+    const { events, errors } = readRows([{ ...base, color: 'red' } as EventRow, { ...base, color: 'mauve' } as EventRow], categories);
+    expect(events.map((e) => e.colour)).toEqual(['grey', 'grey']);
+    expect(errors).toEqual([]);
   });
 });

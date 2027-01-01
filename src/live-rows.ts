@@ -3,20 +3,26 @@
  * the page is visible and on return to it, one request at a time. Rows are only
  * reported when they differ. No DOM.
  */
+import { type Category, categoryKey } from './core/categories';
 import type { EventRow } from './core/events';
-import { type EventStore, ListError, type Refusal } from './core/store';
+import { type EventStore, ListError, type Listing, type Refusal } from './core/store';
 
 export const REFRESH_MS = 60_000;
 
 export type SyncState =
   /** Nothing has been listed yet. */
   | { status: 'loading' }
-  | { status: 'ready' }
+  /** `outdated` says the sheet script is older than the calendar. */
+  | { status: 'ready'; outdated?: true }
   /** `since` is when the rows last arrived; absent if they never have. */
   | { status: 'failed'; refusal: Refusal; since?: number };
 
 /** A change the store has confirmed. */
-export type Change = { saved: EventRow } | { removed: EventRow };
+export type Change =
+  | { saved: EventRow }
+  | { removed: EventRow }
+  /** `renamed` moves the events of one category to another name, or to none (''). */
+  | { categories: Category[]; renamed?: { from: string; to: string } };
 
 export interface Page {
   visible(): boolean;
@@ -26,7 +32,7 @@ export interface Page {
 
 interface Options {
   store: EventStore;
-  onRows(rows: EventRow[]): void;
+  onRows(rows: EventRow[], categories: Category[]): void;
   onState(state: SyncState): void;
   /** Without one, rows are listed only when started and after a change. */
   page?: Page;
@@ -49,7 +55,8 @@ export interface LiveRows {
 
 export function createLiveRows({ store, onRows, onState, page, mayRefresh = () => true }: Options): LiveRows {
   let rows: EventRow[] = [];
-  /** `rows` as text, to tell whether anything differs; nothing until listed. */
+  let categories: Category[] = [];
+  /** Both as text, to tell whether anything differs; nothing until listed. */
   let shown: string | undefined;
   let state = '';
   let since: number | undefined;
@@ -68,12 +75,13 @@ export function createLiveRows({ store, onRows, onState, page, mayRefresh = () =
     onState(next);
   }
 
-  function show(next: EventRow[]): void {
-    const text = JSON.stringify(next);
+  function show(next: EventRow[], listed = categories): void {
+    const text = JSON.stringify([next, listed]);
     if (text === shown) return;
     shown = text;
     rows = next;
-    onRows(next);
+    categories = listed;
+    onRows(next, listed);
   }
 
   /** Lists the store, or has the request in progress followed by another. */
@@ -87,7 +95,7 @@ export function createLiveRows({ store, onRows, onState, page, mayRefresh = () =
       again = false;
       if (disposed || !mayRefresh()) break;
       const from = generation;
-      let listed: EventRow[] | undefined;
+      let listed: Listing | undefined;
       let failure: Refusal = { reason: 'temporary' };
       try {
         listed = await store.list();
@@ -99,8 +107,8 @@ export function createLiveRows({ store, onRows, onState, page, mayRefresh = () =
       if (from !== generation) again = true;
       else if (listed) {
         since = Date.now();
-        show(listed);
-        setState({ status: 'ready' });
+        show(listed.rows, listed.categories);
+        setState({ status: 'ready', ...(listed.outdated ? { outdated: true } : {}) });
       } else setState({ status: 'failed', refusal: failure, ...(since === undefined ? {} : { since }) });
     } while (again);
     loading = false;
@@ -129,7 +137,13 @@ export function createLiveRows({ store, onRows, onState, page, mayRefresh = () =
     apply(change) {
       if (disposed) return;
       generation++;
-      if (change && shown !== undefined) {
+      if (change && shown !== undefined && 'categories' in change) {
+        const { renamed } = change;
+        const moved = renamed
+          ? rows.map((row) => (categoryKey(row.category) === categoryKey(renamed.from) ? { ...row, category: renamed.to } : row))
+          : rows;
+        show(moved, change.categories);
+      } else if (change && shown !== undefined && !('categories' in change)) {
         const row = 'saved' in change ? change.saved : change.removed;
         const at = rows.findIndex((r) => r.id === row.id);
         const next = [...rows];

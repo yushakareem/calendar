@@ -5,8 +5,20 @@
  * The connection is secret. It goes into requests and nowhere else: nothing here
  * logs, and no error carries any of it.
  */
+import { type Category, categoryKey } from './core/categories';
 import { COLUMNS, type EventRow } from './core/events';
-import { type DeleteResult, type EventStore, ListError, type Refusal, type SaveResult, type StoreFailure, sameValues } from './core/store';
+import {
+  type CategoryFailure,
+  type CategoryResult,
+  type DeleteResult,
+  type EventStore,
+  ListError,
+  type Refusal,
+  type SaveResult,
+  type StoreFailure,
+  keepsCategory,
+  sameValues,
+} from './core/store';
 import type { Connection } from './lock/connection-lock';
 
 export interface SheetStore extends EventStore {
@@ -34,21 +46,58 @@ function rowFrom(value: unknown): EventRow | undefined {
   return Object.fromEntries(COLUMNS.map((c) => [c, typeof given[c] === 'string' ? given[c] : '']));
 }
 
-function failureFrom(reply: Reply): StoreFailure {
+const OUTDATED = { ok: false, reason: 'outdated_script' } as const;
+
+function categoryFrom(value: unknown): Category | undefined {
+  const { name, color } = (value ?? {}) as Record<string, unknown>;
+  return typeof name === 'string' && typeof color === 'string' ? { name, color } : undefined;
+}
+
+/** The categories in a reply; nothing if they are not all there. */
+function categoriesFrom(value: unknown): Category[] | undefined {
+  const list = Array.isArray(value) ? value.map(categoryFrom) : undefined;
+  return list?.every((category) => category !== undefined) ? (list as Category[]) : undefined;
+}
+
+/** The refusals that any request may meet. */
+function refusalFrom(reply: Reply): { ok: false } & Refusal {
   switch (reply.error) {
     case 'unauthorized':
     case 'invalid_request':
       return { ok: false, reason: reply.error };
     case 'missing_columns':
       return { ok: false, reason: 'missing_columns', columns: Array.isArray(reply.columns) ? reply.columns.map(String) : [] };
+    default:
+      return TEMPORARY;
+  }
+}
+
+function categoryFailureFrom(reply: Reply): CategoryFailure {
+  switch (reply.error) {
     case 'not_found':
-      return { ok: false, reason: 'not_found' };
+    case 'name_taken':
+    case 'too_many':
+      return { ok: false, reason: reply.error };
+    case 'conflict': {
+      const current = categoryFrom(reply.category);
+      return current ? { ok: false, reason: 'conflict', current } : TEMPORARY;
+    }
+    default:
+      return refusalFrom(reply);
+  }
+}
+
+function failureFrom(reply: Reply): StoreFailure {
+  switch (reply.error) {
+    case 'not_found':
+    case 'unknown_category':
+      return { ok: false, reason: reply.error };
     case 'conflict': {
       const current = rowFrom(reply.event);
       return current ? { ok: false, reason: 'conflict', current } : TEMPORARY;
     }
     default:
-      return TEMPORARY;
+      return refusalFrom(reply);
   }
 }
 
@@ -60,6 +109,8 @@ export function createSheetStore(
   const running = new Set<AbortController>();
   /** Changes sent and never answered: each may or may not have been made. */
   const unanswered = new Set<string>();
+  /** Whether the script is from before categories, as the last list showed. */
+  let outdated: boolean | undefined;
 
   /** The values of a row, as the script writes them: trimmed, and '' for nothing. */
   const standard = (row: EventRow) => Object.fromEntries(COLUMNS.map((c) => [c, (row[c] ?? '').trim()]));
@@ -69,14 +120,49 @@ export function createSheetStore(
    * and got no reply, so finding it already made is this user's own doing.
    * Anything else that differs is someone else's work, and is left to the user.
    */
-  async function change(body: { op: string; previous: EventRow; event?: EventRow }) {
-    const sent = JSON.stringify([body.op, standard(body.previous), body.event && standard(body.event)]);
+  async function change(body: object, sent: string) {
     const lost = unanswered.has(sent);
     const reply = await send(body);
     if (!reply) unanswered.add(sent);
     // A refusal for now says nothing about the earlier try.
-    else if (reply.ok || failureFrom(reply).reason !== 'temporary') unanswered.delete(sent);
+    else if (reply.ok || (reply.error !== 'busy' && reply.error !== 'server_error')) unanswered.delete(sent);
     return { reply, lost };
+  }
+
+  /** An event's edit or delete, known again by its values however they are spaced. */
+  const changeRow = (body: { op: string; previous: EventRow; event?: EventRow }) =>
+    change(body, JSON.stringify([body.op, standard(body.previous), body.event && standard(body.event)]));
+
+  /** Lists the store, noting whether its script knows categories. */
+  async function listReply() {
+    const reply = await send({ op: 'list' });
+    if (reply?.ok && Array.isArray(reply.events)) outdated = reply.categories === undefined;
+    return reply;
+  }
+
+  /**
+   * An older script refuses what it does not understand as an invalid request.
+   * If nothing has been listed yet, ask, so as to say which it is.
+   */
+  async function explain<F extends { reason: string }>(failure: F): Promise<F | typeof OUTDATED> {
+    if (failure.reason !== 'invalid_request') return failure;
+    if (outdated === undefined) await listReply();
+    return outdated ? OUTDATED : failure;
+  }
+
+  async function changeCategory(
+    body: { op: string; previous?: Category; category?: Category },
+    /** Whether a lost try evidently arrived, judging by the categories held now. */
+    arrived: (failure: CategoryFailure, now: Category[]) => boolean = () => false,
+  ): Promise<CategoryResult> {
+    if (outdated) return OUTDATED;
+    const { reply, lost } = await change(body, JSON.stringify(body));
+    if (!reply) return TEMPORARY;
+    const categories = categoriesFrom(reply.categories);
+    if (reply.ok) return categories ? { ok: true, categories } : TEMPORARY;
+    const failure = categoryFailureFrom(reply);
+    if (lost && categories && arrived(failure, categories)) return { ok: true, categories };
+    return explain(failure);
   }
 
   /** The script's reply, or nothing if none came. */
@@ -117,37 +203,62 @@ export function createSheetStore(
 
   return {
     async list() {
-      const reply = await send({ op: 'list' });
-      const events = reply?.ok && Array.isArray(reply.events) ? reply.events.map(rowFrom) : undefined;
-      if (events?.every((row) => row !== undefined)) return events as EventRow[];
-      const { ok: _, ...failure } = reply && !reply.ok ? failureFrom(reply) : TEMPORARY;
-      // Neither a conflict nor a missing row can come of listing.
-      const refusal: Refusal = failure.reason === 'conflict' || failure.reason === 'not_found' ? { reason: 'temporary' } : failure;
+      const reply = await listReply();
+      const rows = reply?.ok && Array.isArray(reply.events) ? reply.events.map(rowFrom) : undefined;
+      // A script from before categories sends none.
+      const categories = reply?.ok && reply.categories === undefined ? [] : categoriesFrom(reply?.categories);
+      if (rows?.every((row) => row !== undefined) && categories) {
+        return { rows: rows as EventRow[], categories, ...(outdated ? { outdated } : {}) };
+      }
+      const { ok: _, ...refusal } = reply && !reply.ok ? refusalFrom(reply) : TEMPORARY;
       throw new ListError(refusal);
     },
 
     async add(values, id) {
+      // It would take the event and lose the category, or refuse it.
+      if (outdated) return OUTDATED;
       const reply = await send({ op: 'add', event: { ...values, ...(id ? { id } : {}) } });
-      return reply ? saved(reply) : TEMPORARY;
+      if (!reply) return TEMPORARY;
+      const result = saved(reply);
+      return result.ok ? result : explain(result);
     },
 
     async edit(seen, values) {
-      const { reply, lost } = await change({ op: 'edit', previous: seen, event: values });
+      // It would empty the colour of every event saved: the calendar no longer sends one.
+      if (outdated) return OUTDATED;
+      const { reply, lost } = await changeRow({ op: 'edit', previous: seen, event: values });
       if (!reply) return TEMPORARY;
       const result = saved(reply);
-      if (lost && !result.ok && result.reason === 'conflict' && result.current.id === seen.id && sameValues(result.current, values)) {
-        return { ok: true, row: result.current };
+      if (result.ok) return result;
+      if (lost && result.reason === 'conflict' && result.current.id === seen.id) {
+        const { current } = result;
+        const sent = keepsCategory(values, seen) ? { ...values, category: current.category } : values;
+        if (sameValues(current, sent)) return { ok: true, row: current };
       }
-      return result;
+      return explain(result);
     },
 
     async delete(seen): Promise<DeleteResult> {
-      const { reply, lost } = await change({ op: 'delete', previous: seen });
+      if (outdated) return OUTDATED;
+      const { reply, lost } = await changeRow({ op: 'delete', previous: seen });
       if (!reply) return TEMPORARY;
       if (reply.ok) return { ok: true };
       const failure = failureFrom(reply);
-      return lost && failure.reason === 'not_found' ? { ok: true } : failure;
+      return lost && failure.reason === 'not_found' ? { ok: true } : explain(failure);
     },
+
+    addCategory: (category) => changeCategory({ op: 'add_category', category }),
+
+    editCategory: (seen, next) =>
+      changeCategory({ op: 'edit_category', previous: seen, category: next }, (failure, now) => {
+        const there = (c: Category) => c.name === next.name && categoryKey(c.color) === categoryKey(next.color);
+        // Recoloured, it is a conflict with itself; renamed, the old name is gone.
+        if (failure.reason === 'conflict') return there(failure.current);
+        return failure.reason === 'not_found' && now.some(there);
+      }),
+
+    deleteCategory: (seen) =>
+      changeCategory({ op: 'delete_category', previous: seen }, (failure) => failure.reason === 'not_found'),
 
     dispose() {
       held = undefined;

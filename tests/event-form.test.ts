@@ -20,15 +20,19 @@ const values = (more: Partial<FormFields>) => {
 };
 
 describe('the event form', () => {
-  it('needs only a title and a start date, and makes a blue all-day event of them', () => {
+  it('needs only a title and a start date, and makes an all-day event without a category of them', () => {
     expect(values({})).toEqual({
       title: 'Test: walk',
       start_date: '2027-03-11',
       end_date: '',
       start_time: '',
       duration: '',
-      color: 'blue',
+      category: '',
     });
+  });
+
+  it('saves the chosen category by name', () => {
+    expect(values({ category: 'Work' }).category).toBe('Work');
   });
 
   it('writes a duration in the standard form', () => {
@@ -83,7 +87,7 @@ describe('the event form', () => {
       start_time: '14:20',
       duration: '1 hr 30 mins',
       title: 'Test: dentist appointment',
-      color: 'Red',
+      category: ' Work ',
       end_date: '-',
     };
     expect(formFromRow(row)).toEqual({
@@ -93,8 +97,8 @@ describe('the event form', () => {
       startTime: '14:20',
       hours: '1',
       minutes: '30',
-      colour: 'red',
+      category: 'Work',
     });
-    expect(formFromRow({ start_date: '2027-01-12', title: 'Test: walk' })).toMatchObject({ colour: 'blue', hours: '' });
+    expect(formFromRow({ start_date: '2027-01-12', title: 'Test: walk' })).toMatchObject({ category: '', hours: '' });
   });
 });

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 
 export const KEY = 'test-key-not-a-real-one';
-export const HEADER = ['id', 'start_date', 'end_date', 'start_time', 'duration', 'title', 'color'];
+export const HEADER = ['id', 'start_date', 'end_date', 'start_time', 'duration', 'title', 'color', 'category'];
 /** A zone away from UTC, so that reading a date in the wrong zone shows up. */
 const TIME_ZONE = 'Asia/Kolkata';
 const OFFSET = '+05:30';
@@ -48,6 +48,9 @@ export interface Options {
   key?: string | null;
   tabs?: Record<string, Input[][]>;
   maxRows?: number;
+  maxColumns?: number;
+  /** The script to load; the one in apps-script/ unless said otherwise. */
+  script?: URL;
 }
 
 export function load(options: Options = {}) {
@@ -55,6 +58,7 @@ export function load(options: Options = {}) {
   const log: string[] = [];
   const writes: { locked: boolean; flushed: boolean }[] = [];
   let uuid = 0;
+  let rangeListWrites = 0;
   let failure: Error | null = null;
   /** Run while a request waits for the lock: what another request did meanwhile. */
   let whileWaiting: (() => void) | null = null;
@@ -66,11 +70,13 @@ export function load(options: Options = {}) {
       row.map((v) => (typeof v === 'object' ? v : v === '' ? empty() : entered(v, ''))),
     );
     let maxRows = options.maxRows ?? 1000;
+    let maxColumns = Math.max(options.maxColumns ?? 26, ...grid.map((row) => row.length));
     const at = (r: number, c: number) => grid[r]?.[c] ?? empty();
     const lastRow = () => grid.reduce((last, row, i) => (row.some((x) => x.value !== '') ? i + 1 : last), 0);
-    const lastColumn = () => Math.max(1, ...grid.map((row) => row.length));
+    const lastColumn = () =>
+      grid.reduce((last, row) => Math.max(last, row.reduce((n, x, i) => (x.value !== '' ? i + 1 : n), 0)), 0);
     const range = (row: number, column: number, rows = 1, columns = 1) => {
-      if (row < 1 || column < 1 || row + rows - 1 > maxRows) throw new Error('Range is outside the sheet');
+      if (row < 1 || column < 1 || row + rows - 1 > maxRows || column + columns - 1 > maxColumns) throw new Error('Range is outside the sheet');
       const read = <T>(pick: (c: Cell) => T) =>
         Array.from({ length: rows }, (_, r) =>
           Array.from({ length: columns }, (_, c) => pick(at(row - 1 + r, column - 1 + c))),
@@ -99,8 +105,29 @@ export function load(options: Options = {}) {
     return {
       grid,
       getName: () => name,
-      getDataRange: () => range(1, 1, Math.max(1, lastRow()), lastColumn()),
+      getDataRange: () => range(1, 1, Math.max(1, lastRow()), Math.max(1, lastColumn())),
       getRange: range,
+      /** Cells named like "H2", all written by one call. */
+      getRangeList: (names: string[]) => {
+        if (!names.length) throw new Error('A range list cannot be empty');
+        const ranges = names.map((name) => {
+          const [, letters, row] = /^([A-Z]+)(\d+)$/.exec(name)!;
+          const column = [...letters].reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
+          return range(Number(row), column);
+        });
+        const list = {
+          setNumberFormat: (format: string) => (ranges.forEach((r) => r.setNumberFormat(format)), list),
+          setValue: (value: unknown) => (rangeListWrites++, ranges.forEach((r) => r.setValue(value)), list),
+        };
+        return list;
+      },
+      getLastColumn: lastColumn,
+      getMaxColumns: () => maxColumns,
+      insertColumnAfter: (after: number) => {
+        for (const row of grid) if (row.length > after) row.splice(after, 0, empty());
+        maxColumns++;
+        changed();
+      },
       getLastRow: lastRow,
       getMaxRows: () => maxRows,
       insertRowAfter: (after: number) => {
@@ -118,7 +145,7 @@ export function load(options: Options = {}) {
     };
   }
 
-  const tabs = Object.entries(options.tabs ?? { Events: [HEADER, ...(options.rows ?? [])] }).map(
+  const tabs = Object.entries(options.tabs ?? { Events: [HEADER, ...(options.rows ?? [])], Categories: [['name', 'color']] }).map(
     ([name, rows]) => makeSheet(name, rows),
   );
   const key = options.key === undefined ? KEY : options.key;
@@ -130,7 +157,14 @@ export function load(options: Options = {}) {
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({
         getSheetByName: (name: string) => tabs.find((t) => t.getName() === name) ?? null,
-        getSheets: () => tabs,
+        getSheets: () => [...tabs],
+        insertSheet: (name: string, index: number) => {
+          if (tabs.some((t) => t.getName() === name)) throw new Error('A sheet with that name already exists');
+          const added = makeSheet(name, []);
+          tabs.splice(index, 0, added);
+          changed();
+          return added;
+        },
         getSpreadsheetTimeZone: () => TIME_ZONE,
       }),
       flush: () => writes.forEach((w) => (w.flushed = w.flushed || lock.held)),
@@ -182,10 +216,18 @@ export function load(options: Options = {}) {
     },
   });
 
-  runInContext(readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), context);
+  runInContext(readFileSync(options.script ?? new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), context);
   const script = context as unknown as {
     doGet(e: unknown): { text: string; mimeType: string };
     doPost(e: unknown): { text: string; mimeType: string };
+  };
+
+  /** A tab as shown, without the empty rows left below by formatting a whole column. */
+  const display = (grid: Cell[][]) => {
+    const rows = grid.map((row) => row.map((c) => c.display));
+    const width = Math.max(0, ...rows.map((row) => row.length));
+    const used = grid.reduce((last, row, i) => (row.some((c) => c.value !== '') ? i + 1 : last), 0);
+    return rows.slice(0, used).map((row) => [...row, ...Array(width - row.length).fill('')]);
   };
 
   const raw = (contents: string) => script.doPost({ postData: { contents, type: 'text/plain' } });
@@ -201,8 +243,14 @@ export function load(options: Options = {}) {
     get: () => JSON.parse(script.doGet({ parameter: { key: KEY } }).text),
     send: (body: object) => JSON.parse(raw(JSON.stringify({ key: KEY, ...body })).text),
     /** The data rows as the sheet shows them. */
-    shown: () => sheet.grid.slice(1).map((row) => row.map((c) => c.display)),
+    shown: () => display(sheet.grid).slice(1),
     cells: () => sheet.grid,
+    /** A tab's rows, header included, as the sheet shows them; nothing if there is no such tab. */
+    tab: (name: string) => {
+      const found = tabs.find((t) => t.getName() === name);
+      return found && display(found.grid);
+    },
+    rangeListWrites: () => rangeListWrites,
     failWith: (error: Error) => (failure = error),
     whileWaiting: (action: () => void) => (whileWaiting = action),
   };

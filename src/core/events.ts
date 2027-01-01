@@ -1,14 +1,12 @@
 /** The event rules: turns a sheet row into a valid event, or says why it cannot. */
+import { type Category, type Colour, type ShownCategory, categoryKey, readCategories } from './categories';
 import { type CalendarDate, addDays, dayNumber, isSameDate } from './dates';
 
-export const COLUMNS = ['id', 'start_date', 'end_date', 'start_time', 'duration', 'title', 'color'] as const;
+export const COLUMNS = ['id', 'start_date', 'end_date', 'start_time', 'duration', 'title', 'category'] as const;
 export type Column = (typeof COLUMNS)[number];
 
 /** A row as stored: text values under the column names. A missing column is an empty cell. */
 export type EventRow = Readonly<Partial<Record<Column, string>>>;
-
-export const EVENT_COLOURS = ['blue', 'red', 'orange', 'green', 'purple', 'grey'] as const;
-export type EventColour = (typeof EVENT_COLOURS)[number];
 
 export interface CalendarEvent {
   id: string;
@@ -20,7 +18,8 @@ export interface CalendarEvent {
   startTime?: number;
   /** Minutes. Only with a start time. */
   duration?: number;
-  color: EventColour;
+  /** Its category's colour; grey without one. */
+  colour: Colour;
 }
 
 export type RowResult = { ok: true; event: CalendarEvent } | { ok: false; error: string };
@@ -75,20 +74,14 @@ function parseDuration(text: string): number {
   return total;
 }
 
-function parseColour(text: string): EventColour {
-  const colour = EVENT_COLOURS.find((name) => name === text.toLowerCase());
-  return colour ?? fail(`color "${text}" is not one of ${EVENT_COLOURS.join(', ')}`);
-}
-
 function parse(row: EventRow): CalendarEvent {
   const startText = cell(row, 'start_date') ?? fail('start_date is missing');
   const title = cell(row, 'title') ?? fail('title is missing');
-  const color = cell(row, 'color');
   const event: CalendarEvent = {
     id: cell(row, 'id') ?? '',
     title,
     start: parseDate(startText, 'start_date'),
-    color: color ? parseColour(color) : 'blue',
+    colour: 'grey',
   };
 
   const end = cell(row, 'end_date');
@@ -121,13 +114,22 @@ export function readRow(row: EventRow): RowResult {
   }
 }
 
-export function readRows(rows: readonly EventRow[]): { events: CalendarEvent[]; errors: RowError[] } {
+/** The events, and what is wrong: a row left out, or one in a category that is not in the list. */
+export function readRows(
+  rows: readonly EventRow[],
+  categories: readonly Category[] = [],
+): { events: CalendarEvent[]; errors: RowError[] } {
+  const byName = new Map<string, ShownCategory>(readCategories(categories).list.map((c) => [categoryKey(c.name), c]));
   const events: CalendarEvent[] = [];
   const errors: RowError[] = [];
   rows.forEach((row, index) => {
     const result = readRow(row);
-    if (result.ok) events.push(result.event);
-    else errors.push({ number: index + 1, title: cell(row, 'title') ?? '', message: result.error });
+    const report = (message: string) => errors.push({ number: index + 1, title: cell(row, 'title') ?? '', message });
+    if (!result.ok) return report(result.error);
+    const name = cell(row, 'category');
+    const category = name ? byName.get(categoryKey(name)) : undefined;
+    if (name && !category) report(`category "${name}" is not in the list, so it is shown grey`);
+    events.push(category ? { ...result.event, colour: category.colour } : result.event);
   });
   return { events, errors };
 }

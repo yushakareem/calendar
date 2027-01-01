@@ -12,7 +12,8 @@
  */
 import { type CalendarDate, dayNumber } from './dates';
 import { CELL_HEIGHT } from './layout';
-import { type CalendarEvent, type EventColour, lastDate } from './events';
+import type { Colour } from './categories';
+import { type CalendarEvent, lastDate } from './events';
 import {
   SHORTEST_BLOCK,
   TIMELINE_FROM,
@@ -39,7 +40,7 @@ export interface PieceText extends Point {
 /** One rectangle of an event: a day of it, or the days of it within one week. */
 export interface EventPiece {
   eventId: string;
-  colour: EventColour;
+  colour: Colour;
   rect: Rect;
   /** Absent while too small to read. */
   title?: PieceText;
@@ -208,7 +209,7 @@ export function layoutMonthEvents(
     const rect = { x: left, y: row.top, width: right - left, height: size.line + row.extra };
     const x = left + size.line * 0.2;
     const { continuesBefore, continuesAfter } = continues;
-    const shape: EventPiece = { eventId: event.id, colour: event.color, rect, continuesBefore, continuesAfter };
+    const shape: EventPiece = { eventId: event.id, colour: event.colour, rect, continuesBefore, continuesAfter };
     if (size.titleOpacity > 0) {
       shape.title = { text: event.title, x, y: row.top + size.line / 2, size: size.textSize, opacity: size.titleOpacity };
     }
@@ -435,7 +436,7 @@ export function layoutMonthEvents(
     const { continuesBefore, continuesAfter, event } = item;
     return {
       eventId: event.id,
-      colour: event.color,
+      colour: event.colour,
       rect,
       continuesBefore,
       continuesAfter,

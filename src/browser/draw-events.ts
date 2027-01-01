@@ -1,18 +1,8 @@
 /** Paints event pieces. Text is shortened to its piece here, where it can be measured. */
+import { fillOf } from '../core/categories';
 import type { EventPiece, PieceText } from '../core/event-layout';
-import type { EventColour } from '../core/events';
 import { type Viewport, isOnScreen } from '../core/view';
 import { FONT } from './draw';
-
-/** All dark enough to carry white text. */
-const FILLS: Record<EventColour, string> = {
-  blue: '#1d4ed8',
-  red: '#b91c1c',
-  orange: '#b45309',
-  green: '#15803d',
-  purple: '#7e22ce',
-  grey: '#4b5563',
-};
 
 export function drawEvents(context: CanvasRenderingContext2D, pieces: EventPiece[], viewport: Viewport): void {
   context.save();
@@ -26,7 +16,7 @@ export function drawEvents(context: CanvasRenderingContext2D, pieces: EventPiece
     const radius = Math.min(height * 0.25, 4);
     const left = piece.continuesBefore ? 0 : radius;
     const right = piece.continuesAfter ? 0 : radius;
-    context.fillStyle = FILLS[piece.colour];
+    context.fillStyle = fillOf(piece.colour);
     context.beginPath();
     context.roundRect(x, y, width, height, [left, right, right, left]);
     context.fill();

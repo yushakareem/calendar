@@ -1,9 +1,14 @@
-/** A small on-page list of the rows that could not be read. */
+/** A small on-page list of what in the sheet needs attention. */
 import type { RowError } from '../core/events';
 
-export function showRowErrors(errors: RowError[]): void {
+/** `problems` are those of the categories, each said in full. */
+export function showRowErrors(errors: RowError[], problems: string[] = []): void {
   document.querySelector('#row-errors')?.remove();
-  if (errors.length === 0) return;
+  const lines = [
+    ...errors.map(({ number, title, message }) => `Row ${number}${title && ` (${title})`}: ${message}`),
+    ...problems,
+  ];
+  if (lines.length === 0) return;
 
   const panel = document.createElement('details');
   panel.id = 'row-errors';
@@ -15,12 +20,12 @@ export function showRowErrors(errors: RowError[]): void {
 
   // Titles come from the rows, so they are only ever set as text.
   const summary = document.createElement('summary');
-  summary.textContent = errors.length === 1 ? '1 row cannot be read' : `${errors.length} rows cannot be read`;
+  summary.textContent = lines.length === 1 ? '1 row needs attention' : `${lines.length} rows need attention`;
   const list = document.createElement('ul');
   list.style.cssText = 'margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere;';
-  for (const { number, title, message } of errors) {
+  for (const line of lines) {
     const item = document.createElement('li');
-    item.textContent = `Row ${number}${title && ` (${title})`}: ${message}`;
+    item.textContent = line;
     list.append(item);
   }
   panel.append(summary, list);

@@ -1,4 +1,5 @@
 // The sheet store against the real script, joined by a fake fetch. Invented values only.
+import type { Category } from '../src/core/categories';
 import type { EventRow } from '../src/core/events';
 import { createSheetStore } from '../src/sheet-store';
 import { HEADER, KEY, load } from './sheet-fakes';
@@ -21,9 +22,22 @@ export type Fault =
   /** The script does not run; this is the answer instead. */
   | { body: string; status?: number };
 
-export function openSheet(rows: readonly EventRow[] = [], options: { key?: string; timeoutMs?: number } = {}) {
+export function openSheet(
+  rows: readonly EventRow[] = [],
+  options: { key?: string; timeoutMs?: number; categories?: readonly Category[]; script?: URL } = {},
+) {
+  const table = (header: string[], list: readonly object[]) =>
+    [header, ...list.map((row) => header.map((name) => (row as Record<string, string>)[name] ?? ''))].map((r) =>
+      r.map(stored),
+    );
+  // The script as it was before categories has neither the column nor the tab.
+  const old = !!options.script;
   const app = load({
-    rows: rows.map((row) => HEADER.map((name) => stored((row as Record<string, string>)[name] ?? ''))),
+    script: options.script,
+    tabs: {
+      Events: table(old ? HEADER.slice(0, 7) : HEADER, rows),
+      ...(old ? {} : { Categories: table(['name', 'color'], options.categories ?? []) }),
+    },
   });
   const faults: Fault[] = [];
   const requests: { url: string; init: RequestInit }[] = [];

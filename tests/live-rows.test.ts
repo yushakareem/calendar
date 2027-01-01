@@ -5,6 +5,7 @@ import { type SyncState, createLiveRows } from '../src/live-rows';
 import { openSheet } from './sheet-server';
 
 const row = { id: 'lunch-0001', start_date: '2027-01-03', title: 'Test: lunch' };
+const work = { name: 'Work', color: 'blue' };
 const MINUTE = 60_000;
 const START = Date.UTC(2027, 0, 1, 12);
 
@@ -15,13 +16,17 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 const titles = (rows: readonly EventRow[]) => rows.map((r) => r.title);
 
 function setUp({ mayRefresh = (): boolean => true } = {}) {
-  const sheet = openSheet([row]);
+  const sheet = openSheet([row], { categories: [work] });
   const shown: string[][] = [];
   const states: SyncState[] = [];
   const page = { hidden: false, listeners: new Set<() => void>() };
+  const lists: string[][] = [];
   const live = createLiveRows({
     store: sheet.store,
-    onRows: (rows) => shown.push(titles(rows) as string[]),
+    onRows: (rows, categories) => {
+      shown.push(titles(rows) as string[]);
+      lists.push([...categories.map((c) => c.name), ...rows.map((r) => r.category ?? '')]);
+    },
     onState: (state) => states.push(state),
     page: {
       visible: () => !page.hidden,
@@ -42,7 +47,7 @@ function setUp({ mayRefresh = (): boolean => true } = {}) {
     sheet.next({ until: new Promise<void>((resolve) => (release = resolve)) });
     return async () => (release(), await settle());
   };
-  return { ...sheet, live, shown, states, page, turn, elsewhere, hold };
+  return { ...sheet, live, shown, lists, states, page, turn, elsewhere, hold };
 }
 
 describe('the first load', () => {
@@ -158,6 +163,43 @@ describe('a change saved here', () => {
     live.apply(added.ok ? { saved: added.row } : undefined);
     await release();
     expect(shown.slice(1)).toEqual([['Test: lunch', 'Test: mine']]);
+  });
+});
+
+describe('categories', () => {
+  it('arrive with the rows, and changes made elsewhere are shown', async () => {
+    const { live, lists, app, requests } = setUp();
+    live.start();
+    await settle();
+    app.send({ op: 'edit_category', previous: work, category: { name: 'Job', color: 'teal' } });
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(lists).toEqual([['Work', ''], ['Job', '']]);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('changed here are shown at once, on the events too', async () => {
+    const { live, lists, store, next } = setUp();
+    live.start();
+    await settle();
+    const [seen] = (await store.list()).rows;
+    const saved = await store.edit(seen, { ...seen, category: 'Work' });
+    live.apply(saved.ok ? { saved: saved.row } : undefined);
+    await settle();
+    next('offline', 'offline');
+    live.apply({ categories: [{ name: 'Job', color: 'blue' }], renamed: { from: 'work', to: 'Job' } });
+    expect(lists.at(-1)).toEqual(['Job', 'Job']);
+    live.apply({ categories: [], renamed: { from: 'Job', to: '' } });
+    expect(lists.at(-1)).toEqual(['']);
+  });
+
+  it('are said to need a newer script when the sheet has an old one', async () => {
+    const states: SyncState[] = [];
+    const { store } = openSheet([row], { script: new URL('./published-84e865d/Code.gs', import.meta.url) });
+    const live = createLiveRows({ store, onRows: () => {}, onState: (state) => states.push(state) });
+    live.start();
+    await settle();
+    expect(states.at(-1)).toEqual({ status: 'ready', outdated: true });
+    live.dispose();
   });
 });
 
