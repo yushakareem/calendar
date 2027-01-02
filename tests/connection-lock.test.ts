@@ -15,8 +15,7 @@ describe('connection lock', () => {
     expect(file).not.toContain(PASSWORD);
 
     const opened = await unlockConnection(file, PASSWORD);
-    expect(opened?.connection).toEqual(connection);
-    expect(opened?.key.extractable).toBe(false);
+    expect(opened).toEqual(connection);
     expect(await unlockConnection(file, `${PASSWORD}!`)).toBeUndefined();
   });
 

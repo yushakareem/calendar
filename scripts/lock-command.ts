@@ -157,7 +157,7 @@ export async function runLockCommand(options: Options): Promise<boolean> {
     outputPath,
     await lockConnection(connection, password),
     async (written) => {
-      const opened = (await unlockConnection(written, password))?.connection;
+      const opened = await unlockConnection(written, password);
       if (opened?.url !== connection.url || opened.key !== connection.key) {
         throw new Error('The new file did not unlock. Nothing was replaced.');
       }
@@ -165,6 +165,6 @@ export async function runLockCommand(options: Options): Promise<boolean> {
     0o644,
   );
   say(`Wrote ${outputPath} and checked that the password unlocks it.`);
-  say('Commit that file, and only that file. Remembered devices will ask for the password again.');
+  say('Commit that file, and only that file. Once it is published, only this password unlocks the calendar.');
   return true;
 }

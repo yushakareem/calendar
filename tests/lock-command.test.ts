@@ -64,7 +64,7 @@ describe('lock command', () => {
     await fillIn();
     const { ok, said } = await run(PASSWORD, PASSWORD);
     expect(ok).toBe(true);
-    expect((await unlockConnection(locked(), PASSWORD))?.connection).toEqual({ url: URL_, key: KEY });
+    expect(await unlockConnection(locked(), PASSWORD)).toEqual({ url: URL_, key: KEY });
     for (const secret of [PASSWORD, URL_, KEY]) expect(said).not.toContain(secret);
     expect(readFileSync(secretsPath, 'utf8')).not.toContain(PASSWORD);
     // No temporary file is left behind.
@@ -100,7 +100,7 @@ describe('lock command', () => {
     const { key } = JSON.parse(readFileSync(secretsPath, 'utf8'));
     expect(keyProblem(key)).toBeUndefined();
     expect(said).not.toContain(key);
-    expect((await unlockConnection(locked(), PASSWORD))?.connection).toEqual({ url: URL_, key });
+    expect(await unlockConnection(locked(), PASSWORD)).toEqual({ url: URL_, key });
   });
 
   it.each([

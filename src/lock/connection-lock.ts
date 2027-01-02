@@ -76,7 +76,7 @@ export function parseLocked(text: string): LockedConnection {
   };
 }
 
-/** A key that can be kept and used, but never read out. */
+/** The key that `password` gives with these parameters. It cannot be read out. */
 async function deriveKey(
   password: string,
   salt: Uint8Array<ArrayBuffer>,
@@ -116,7 +116,7 @@ export async function lockConnection({ url, key }: Connection, password: string)
 }
 
 /** The connection, or nothing if `key` is not the one the file was locked with. */
-export async function openWithKey({ iv, data }: LockedConnection, key: CryptoKey): Promise<Connection | undefined> {
+async function openWithKey({ iv, data }: LockedConnection, key: CryptoKey): Promise<Connection | undefined> {
   let plain: ArrayBuffer;
   try {
     plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
@@ -139,13 +139,8 @@ export async function openWithKey({ iv, data }: LockedConnection, key: CryptoKey
   return { url, key: scriptKey };
 }
 
-/** The connection and the key that opens this file, or nothing if the password is wrong. */
-export async function unlockConnection(
-  file: string,
-  password: string,
-): Promise<{ connection: Connection; key: CryptoKey } | undefined> {
+/** The connection, or nothing if the password is wrong. */
+export async function unlockConnection(file: string, password: string): Promise<Connection | undefined> {
   const locked = parseLocked(file);
-  const key = await deriveKey(password, locked.salt, locked.iterations, 'decrypt');
-  const connection = await openWithKey(locked, key);
-  return connection && { connection, key };
+  return openWithKey(locked, await deriveKey(password, locked.salt, locked.iterations, 'decrypt'));
 }

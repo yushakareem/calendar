@@ -3,19 +3,14 @@ import type { Connection } from '../lock/connection-lock';
 import type { FamilyAccess, UnlockResult } from '../lock/family-access';
 
 export interface Entrance {
-  /** `warning` is shown until the next visit. */
-  show(warning?: string): void;
+  show(): void;
   hide(): void;
-  /** Lets a remembered device straight in, unless the user has gone elsewhere first. */
-  resume(): Promise<void>;
-  /** Calls off a `resume` that has not yet let anyone in. */
-  stopResume(): void;
 }
 
 interface Options {
   access: FamilyAccess;
   onGuest(): void;
-  onFamily(connection: Connection, notRemembered: boolean): void;
+  onFamily(connection: Connection): void;
 }
 
 const PROBLEMS: Record<Exclude<UnlockResult['status'], 'unlocked'>, string> = {
@@ -27,6 +22,12 @@ const PROBLEMS: Record<Exclude<UnlockResult['status'], 'unlocked'>, string> = {
 const INSECURE = 'Yusha Family needs a secure connection. Open this page with https (or on localhost).';
 const FAILED = 'Something went wrong. Reload the page and try again.';
 
+/**
+ * How long the password stays in the hidden form after unlocking, for a password
+ * manager to finish reading it before offering to save.
+ */
+const CLEAR_AFTER_MS = 1000;
+
 /** Web Crypto exists only on HTTPS and localhost. */
 const secure = () => !!globalThis.crypto?.subtle;
 
@@ -37,18 +38,17 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
   const family = find<HTMLButtonElement>('#enter-family');
   const familyStep = find('#family-step');
   const message = find('#family-message');
-  const warningNote = find('#entrance-warning');
   const form = find<HTMLFormElement>('#unlock-form');
   const password = find<HTMLInputElement>('#family-password');
   const showPassword = find<HTMLInputElement>('#show-password');
-  const rememberMe = find<HTMLInputElement>('#remember-me');
   const unlock = find<HTMLButtonElement>('#unlock');
   const error = find('#unlock-error');
 
   /** Counts visits to the entrance, so that a late answer is not acted on. */
   let visit = 0;
   let busy = false;
-  let stopped = 0;
+  /** Set between unlocking and clearing the form. */
+  let clearing: ReturnType<typeof setTimeout> | undefined;
 
   function say(text: string): void {
     message.textContent = text;
@@ -66,12 +66,24 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
     form.setAttribute('aria-busy', `${next}`);
     // Read-only rather than disabled, which password managers take for absent.
     password.readOnly = next;
-    showPassword.disabled = rememberMe.disabled = unlock.disabled = next;
+    showPassword.disabled = unlock.disabled = next;
     unlock.textContent = next ? 'Unlocking…' : 'Unlock';
+  }
+
+  /** As "Show password" asks. */
+  function showAsAsked(): void {
+    password.type = showPassword.checked ? 'text' : 'password';
+  }
+
+  /** Password managers only file what is in a password field. */
+  function conceal(): void {
+    password.type = 'password';
   }
 
   /** Leaves nothing typed behind. */
   function reset(): void {
+    clearTimeout(clearing);
+    clearing = undefined;
     form.reset();
     password.type = 'password';
     complain('');
@@ -99,7 +111,10 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
   async function submit(): Promise<void> {
     if (busy) return;
     complain('');
+    conceal();
+    // Read only now: a password manager may fill the field without any typing.
     if (!password.value) {
+      showAsAsked();
       complain('Enter the password.');
       return password.focus();
     }
@@ -107,16 +122,29 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
     setBusy(true);
     let result: UnlockResult | undefined;
     try {
-      result = await access.unlock(password.value, rememberMe.checked);
+      result = await access.unlock(password.value);
     } catch (failure) {
       console.error(failure);
     }
     if (from !== visit) return;
+    // Still busy, so that the hidden form cannot be submitted again.
+    if (result?.status === 'unlocked') return succeed(result.connection);
     setBusy(false);
-    if (result?.status === 'unlocked') return onFamily(result.connection, !!result.notRemembered);
+    showAsAsked();
     complain(result ? PROBLEMS[result.status] : FAILED);
     password.focus();
     password.select();
+  }
+
+  /**
+   * A password manager takes it that the password was right when the form goes
+   * away, with a change of history for good measure. So it is hidden at once and
+   * cleared a moment later.
+   */
+  function succeed(connection: Connection): void {
+    clearing = setTimeout(reset, CLEAR_AFTER_MS);
+    history.replaceState(history.state, '');
+    onFamily(connection);
   }
 
   guest.addEventListener('click', onGuest);
@@ -126,31 +154,22 @@ export function createEntrance({ access, onGuest, onFamily }: Options): Entrance
     void submit();
   });
   password.addEventListener('input', () => complain(''));
-  showPassword.addEventListener('change', () => (password.type = showPassword.checked ? 'text' : 'password'));
+  showPassword.addEventListener('change', showAsAsked);
+  // Before the submit event, which a click or Enter both reach through this click.
+  unlock.addEventListener('click', conceal);
 
   return {
-    show(warning = '') {
+    show() {
       visit++;
       reset();
-      warningNote.textContent = warning;
-      warningNote.hidden = !warning;
       screen.hidden = false;
       guest.focus();
     },
     hide() {
       visit++;
-      reset();
+      // After an unlock the form is left as it is until its timer clears it.
+      if (clearing === undefined) reset();
       screen.hidden = true;
-    },
-    async resume() {
-      if (!secure()) return;
-      const from = visit;
-      const before = stopped;
-      const connection = await access.resume();
-      if (connection && from === visit && before === stopped) onFamily(connection, false);
-    },
-    stopResume() {
-      stopped++;
     },
   };
 }

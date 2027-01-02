@@ -47,10 +47,6 @@
       <button type="button" id="leave">Exit</button>
     </div>
     <div id="messages">
-      <div id="notice" hidden>
-        <span id="notice-text" role="status"></span>
-        <button type="button" id="notice-ok">OK</button>
-      </div>
       <div id="sync" hidden>
         <span id="sync-text" role="status"></span>
         <button type="button" id="sync-retry" hidden>Try again</button>
@@ -71,18 +67,19 @@
         <section id="family-step" aria-label="Yusha Family" hidden>
           <p id="family-message" role="status" hidden></p>
           <form id="unlock-form" method="post" novalidate hidden>
-            <!-- Gives password managers a name to file the password under. -->
-            <input type="text" name="username" autocomplete="username" value="Yusha Family" readonly hidden />
+            <!-- The name password managers file the password under. Some pass over a field with "hidden". -->
+            <div class="visually-hidden">
+              <label for="family-username">User name</label>
+              <input type="text" id="family-username" name="username" autocomplete="username" value="Yusha Family" readonly tabindex="-1" />
+            </div>
             <label for="family-password">Password</label>
             <input type="password" id="family-password" name="password" autocomplete="current-password"
               autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="unlock-error" />
             <label class="check"><input type="checkbox" id="show-password" /> Show password</label>
-            <label class="check"><input type="checkbox" id="remember-me" /> Remember me for 30 days</label>
             <p class="field-error" id="unlock-error" role="alert" hidden></p>
             <button type="submit" id="unlock" class="primary">Unlock</button>
           </form>
         </section>
-        <p class="field-error" id="entrance-warning" role="alert" hidden></p>
       </div>
     </main>
 

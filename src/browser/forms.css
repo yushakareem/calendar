@@ -1,7 +1,9 @@
 /* The entrance, the year control, the mode label, the messages and the event form. */
 [hidden] { display: none !important; }
+/* Off the screen but still in the page, for password managers and screen readers. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-#entrance, #mode, #notice, #sync, #event-dialog, #controls, #year-control {
+#entrance, #mode, #sync, #event-dialog, #controls, #year-control {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: #1f2328;
 }
@@ -16,7 +18,7 @@
 }
 #entrance h1 { margin: 0 0 8px; font-size: 24px; }
 
-#entrance button, #event-dialog button, #mode button, #notice button, #sync button {
+#entrance button, #event-dialog button, #mode button, #sync button {
   min-height: 44px; padding: 0 16px; border: 1px solid #d0d4da; border-radius: 22px;
   background: #ffffff; color: inherit; font: 600 15px system-ui, -apple-system, "Segoe UI", sans-serif;
   cursor: pointer; touch-action: manipulation;
@@ -79,14 +81,6 @@
   left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); pointer-events: none;
 }
 #messages > * { pointer-events: auto; }
-
-#notice {
-  display: flex; align-items: center; gap: 12px; box-sizing: border-box;
-  max-width: min(400px, calc(100% - 24px)); padding: 8px 12px;
-  border: 1px solid #93c5fd; border-radius: 12px; background: #eff6ff; color: #1e3a8a;
-  font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
-}
-#notice-text { white-space: pre-line; }
 
 #sync {
   display: flex; align-items: center; gap: 10px; box-sizing: border-box;

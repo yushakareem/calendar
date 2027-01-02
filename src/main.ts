@@ -1,9 +1,9 @@
 import { createEntrance } from './browser/entrance';
 import { createEventDialog } from './browser/event-dialog';
 import { listenForGestures } from './browser/gestures';
-import { indexedDbStorage } from './browser/key-storage';
 import { createLockSignal } from './browser/lock-signal';
-import { beforeUse, browserPage } from './browser/page-events';
+import { deleteOldKey } from './browser/old-key';
+import { browserPage } from './browser/page-events';
 import { showRowErrors } from './browser/row-errors';
 import { createSurface } from './browser/surface';
 import { createSyncStatus } from './browser/sync-status';
@@ -199,18 +199,13 @@ const showSync = createSyncStatus(() => live?.retry());
 const controls = document.querySelector<HTMLElement>('#controls')!;
 const addButton = document.querySelector<HTMLElement>('#add')!;
 const mode = document.querySelector<HTMLElement>('#mode')!;
-const notice = document.querySelector<HTMLElement>('#notice')!;
 
 const WAYS_IN = {
   guest: { label: 'Guest demo', leave: 'Exit' },
   family: { label: 'Yusha Family', leave: 'Lock' },
 };
-const NOT_REMEMBERED = 'This device could not remember you, so it will ask for the password next time.';
-const NOT_FORGOTTEN =
-  "This device could not remove the remembered key. To be sure, clear this site's data in the browser settings.";
-
 /** Shows the calendar with a store's events, under the name of the way in. */
-function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = []): void {
+function enter(as: 'guest' | 'family', next: EventStore): void {
   who = as;
   store = next;
   // Guest events are in this tab; only the family's can change elsewhere or fail to arrive.
@@ -218,8 +213,6 @@ function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = [])
   mode.dataset.who = as;
   document.querySelector('#mode-label')!.textContent = WAYS_IN[as].label;
   document.querySelector('#leave')!.textContent = WAYS_IN[as].leave;
-  document.querySelector('#notice-text')!.textContent = remarks.join('\n');
-  notice.hidden = remarks.length === 0;
   loaded = !family;
   addButton.hidden = !loaded;
   entrance.hide();
@@ -238,15 +231,14 @@ function enter(as: 'guest' | 'family', next: EventStore, remarks: string[] = [])
       showSync(state);
     },
     page: family ? browserPage : undefined,
-    mayRefresh: () => !lockIfLapsed(),
   });
   live.start();
 }
 
 /** The one place the unlocked connection goes. Nothing else here keeps it. */
-function openFamilyCalendar(connection: Connection, notRemembered: boolean): void {
+function openFamilyCalendar(connection: Connection): void {
   sheet = openFamilyStore(connection);
-  enter('family', sheet, notRemembered ? [NOT_REMEMBERED] : []);
+  enter('family', sheet);
 }
 
 /** Back to the entrance, with nothing left on the calendar or in progress. */
@@ -255,41 +247,30 @@ function leave(): void {
   sheet?.dispose();
   who = store = sheet = live = undefined;
   dialog.forget();
-  controls.hidden = mode.hidden = notice.hidden = yearControl.element.hidden = true;
+  controls.hidden = mode.hidden = yearControl.element.hidden = true;
   showSync();
   outdated = false;
   showRows([], []);
   entrance.show();
 }
 
-/** The user's own "Exit" or "Lock". Locking also forgets this device, and locks its other tabs. */
-async function leaveByChoice(): Promise<void> {
+/** The user's own "Exit" or "Lock". Locking also locks this browser's other tabs. */
+function leaveByChoice(): void {
   const left = who;
   leave();
   if (left !== 'family') return;
   tellOtherTabs();
-  if (!(await access.lock()) && !who) entrance.show(NOT_FORGOTTEN);
-}
-
-/** A remembered tab left open past its 30 days locks itself. True if it just has. */
-function lockIfLapsed(): boolean {
-  if (who !== 'family' || !access.lapsed()) return false;
-  leave();
-  // Lets straight back in if another tab has since remembered the device again.
-  void entrance.resume();
-  return true;
+  // A tab still running an earlier version may have stored a key since this one started.
+  deleteOldKey(() => indexedDB);
 }
 
 const tellOtherTabs = createLockSignal(() => {
-  entrance.stopResume();
   if (who === 'family') leave();
 });
-beforeUse(lockIfLapsed);
 
 const access = createFamilyAccess({
   // Fetched rather than built in, so that a new password applies as soon as it is published.
   loadFile: () => fetchLockFile(`${import.meta.env.BASE_URL}connection.lock.json`),
-  storage: indexedDbStorage(),
 });
 
 // Made on first use, then kept while the tab is open; a reload starts afresh.
@@ -299,7 +280,6 @@ const entrance = createEntrance({
   onGuest: () => enter('guest', (guestStore ??= createGuestStore(sampleRows, sampleCategories))),
   onFamily: openFamilyCalendar,
 });
-document.querySelector('#leave')!.addEventListener('click', () => void leaveByChoice());
-document.querySelector('#notice-ok')!.addEventListener('click', () => (notice.hidden = true));
+document.querySelector('#leave')!.addEventListener('click', leaveByChoice);
 entrance.show();
-void entrance.resume();
+deleteOldKey(() => indexedDB);

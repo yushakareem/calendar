@@ -15,7 +15,7 @@ afterEach(() => void vi.useRealTimers());
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const titles = (rows: readonly EventRow[]) => rows.map((r) => r.title);
 
-function setUp({ mayRefresh = (): boolean => true } = {}) {
+function setUp() {
   const sheet = openSheet([row], { categories: [work] });
   const shown: string[][] = [];
   const states: SyncState[] = [];
@@ -32,7 +32,6 @@ function setUp({ mayRefresh = (): boolean => true } = {}) {
       visible: () => !page.hidden,
       watch: (listener) => (page.listeners.add(listener), () => void page.listeners.delete(listener)),
     },
-    mayRefresh,
   });
   const turn = async (hidden: boolean) => {
     page.hidden = hidden;
@@ -126,15 +125,6 @@ describe('refreshing', () => {
     expect(requests).toHaveLength(2);
   });
 
-  it('can be refused, so that a lapsed tab asks for nothing', async () => {
-    let may = true;
-    const { live, requests } = setUp({ mayRefresh: () => may });
-    live.start();
-    await settle();
-    may = false;
-    await vi.advanceTimersByTimeAsync(2 * MINUTE);
-    expect(requests).toHaveLength(1);
-  });
 });
 
 describe('a change saved here', () => {

@@ -36,8 +36,6 @@ interface Options {
   onState(state: SyncState): void;
   /** Without one, rows are listed only when started and after a change. */
   page?: Page;
-  /** Asked before each request. */
-  mayRefresh?: () => boolean;
 }
 
 export interface LiveRows {
@@ -53,7 +51,7 @@ export interface LiveRows {
   dispose(): void;
 }
 
-export function createLiveRows({ store, onRows, onState, page, mayRefresh = () => true }: Options): LiveRows {
+export function createLiveRows({ store, onRows, onState, page }: Options): LiveRows {
   let rows: EventRow[] = [];
   let categories: Category[] = [];
   /** Both as text, to tell whether anything differs; nothing until listed. */
@@ -93,7 +91,7 @@ export function createLiveRows({ store, onRows, onState, page, mayRefresh = () =
     loading = true;
     do {
       again = false;
-      if (disposed || !mayRefresh()) break;
+      if (disposed) break;
       const from = generation;
       let listed: Listing | undefined;
       let failure: Refusal = { reason: 'temporary' };

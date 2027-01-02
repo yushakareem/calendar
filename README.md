@@ -7,7 +7,7 @@ Open it: <https://yushakareem.github.io/calendar/>
 The first screen has two ways in.
 
 - **Guest** is a demo with invented events. Everything can be tried. Nothing is sent to any sheet, and a reload discards all changes.
-- **Yusha Family** is the private family calendar. It needs the shared password. Events are read from and written to the family's Google Sheet.
+- **Yusha Family** is the private family calendar. It needs the shared password, at each opening or reload; a password manager can fill it in. Events are read from and written to the family's Google Sheet.
 
 Contents: [Using it](#using-it) · [How it works](#how-it-works) · [Security](#security) · [Set up from nothing](#set-up-from-nothing) · [Maintenance](#maintenance) · [Development](#development)
 
@@ -23,11 +23,13 @@ Contents: [Using it](#using-it) · [How it works](#how-it-works) · [Security](#
 | Add an event | Press **+**. Or, in a day, tap an empty hour, or the top of the day for an all-day event. |
 | Edit or delete an event | Go to its day and tap it. |
 | Edit categories | In the event form, press **Edit categories**. Each category has a name and a colour. |
-| Leave | Press **Exit** (guest) or **Lock** (family). |
+| Leave | Press **Exit** (guest) or **Lock** (family). **Lock** also locks the browser's other open tabs. |
 
 Only a title and a start date are required. An event with an end date lasts all day. Deleting a category leaves its events without one. Renaming it renames it on its events.
 
-The family calendar reloads every minute while it is visible, so changes by others appear by themselves.
+The family calendar stays unlocked in an open tab until it is reloaded, closed or locked. It reloads every minute while it is visible, so changes by others appear by themselves.
+
+To let a password manager fill in the password, save it when the browser offers to after unlocking. It is filed under the user name **Yusha Family**.
 
 ## How it works
 
@@ -55,7 +57,9 @@ Limits to understand:
 - **Everyone with the password has the same full access.** There are no separate accounts. After unlocking, a person can extract the address and key from the browser and use them without the password.
 - **Removing one person** therefore needs a new key and a new password. See [Change the key](#change-the-key).
 - **Old encrypted files stay in the git history.** Someone who knows an old password can still decrypt the old file. A new password alone does not shut them out. A new key does.
-- **Remember me** stores, in that browser, a key that opens the current encrypted file, and an expiry date 30 days ahead. It does not store the password, and the stored key cannot be exported. Anyone who can use that browser can open the calendar until it expires or **Lock** is pressed. Browser storage is shared by all sites under `yushakareem.github.io`, so any page published there must be trusted. A new password or key ends it once published.
+- **The calendar stores no password, key or address in the browser.** The unlocked connection is held in memory only. Versions with **Remember me** stored a key; it is deleted when the calendar is next opened.
+- **All sites under `yushakareem.github.io` share the browser's saved passwords and storage**, so the pages published there must be trusted.
+- **A password manager makes the device the key.** Anyone who can use an unlocked device with the password saved may be able to open the calendar, and **Lock** does not remove a saved password.
 - **A tab that is already unlocked** stays unlocked after a password change. A key change stops it from reading or writing.
 
 Never put the script address, the key, the password or real events in this repository, its issues or its commit messages.
@@ -150,7 +154,7 @@ The guest demo has invented events for 2027 and 2028 only. If you raise `firstYe
 1. Run `git pull`, then `npm run lock-connection`.
 2. Choose the new password as in [step 5](#5-encrypt-the-connection-and-publish).
 3. [Publish the file](#publish-the-encrypted-file).
-4. Give the new password to the others. Remembered devices ask for it again.
+4. Give the new password to the others. Each password manager has to be given the new one: save it when the browser offers to, or edit the saved entry.
 
 If the password is forgotten, do the same. The old one is not needed.
 
@@ -210,7 +214,7 @@ If you type categories into the `Categories` tab, the colours are: dark green, m
 
 | Message | Meaning and action |
 | --- | --- |
-| Wrong password. | Retype it. After a password change, use the new one. |
+| Wrong password. | Retype it. After a password change, use the new one, and update the saved password. |
 | Yusha Family is not set up yet. | No encrypted file is published. Follow [Set up](#set-up-from-nothing). |
 | Could not load Yusha Family. / Could not load the events. Check the connection and try again. | Check the internet connection and retry. If it persists just after setup, check that **Who has access** is **Anyone** and that the URL is right. Otherwise open **Executions** in the script editor. |
 | Could not refresh. Last updated … | The events shown may be old. It retries by itself. |
@@ -248,7 +252,7 @@ Every push to `main` runs [the Publish workflow](.github/workflows/publish.yml):
 | --- | --- |
 | `src/core/` | Calendar rules and layout, without browser code. |
 | `src/browser/` | Drawing, gestures and forms. |
-| `src/lock/` | Encryption and **Remember me**. |
+| `src/lock/` | Encryption and unlocking. |
 | `apps-script/` | The sheet script. |
 | `scripts/` | The `lock-connection` command. |
 | `public/` | Files published as they are, including the encrypted connection. |
