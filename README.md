@@ -9,7 +9,7 @@ The first screen has two ways in.
 - **Guest** is a demo with invented events. Everything can be tried. Nothing is sent to any sheet, and a reload discards all changes.
 - **Yusha Family** is the private family calendar. It needs the shared password, at each opening or reload; a password manager can fill it in. Events are read from and written to the family's Google Sheet.
 
-Contents: [Using it](#using-it) · [How it works](#how-it-works) · [Security](#security) · [Set up from nothing](#set-up-from-nothing) · [Maintenance](#maintenance) · [Development](#development)
+Contents: [Using it](#using-it) · [On a home screen](#on-a-home-screen) · [How it works](#how-it-works) · [Security](#security) · [Set up from nothing](#set-up-from-nothing) · [Maintenance](#maintenance) · [Development](#development)
 
 ## Using it
 
@@ -30,6 +30,23 @@ Only a title and a start date are required. An event with an end date lasts all 
 The family calendar stays unlocked in an open tab until it is reloaded, closed or locked. It reloads every minute while it is visible, so changes by others appear by themselves.
 
 To let a password manager fill in the password, save it when the browser offers to after unlocking. It is filed under the user name **Yusha Family**.
+
+## On a home screen
+
+A shortcut on a phone or tablet has the calendar's icon, is named **Calendar** and opens like an app, without the address bar. It needs the internet, as the page does. Menu names differ a little between versions.
+
+| Device and browser | Add the shortcut |
+| --- | --- |
+| iPhone or iPad, Safari | Press **Share** (on some iPhones it is in the page menu). Choose **Add to Home Screen**, turn on **Open as Web App** if it is shown, and press **Add**. |
+| iPhone or iPad, Chrome | Press **Share** beside the address. Choose **Add to Home Screen**, then **Add**. |
+| Android, Chrome | Press **⋮**. Choose **Install and create shortcut** (or **Add to Home screen**), then **Install**. |
+| Android, Samsung Internet | Press the install icon in the address bar and choose the Home screen. Without that icon, open the menu and choose **Add page to**, then **Home screen**. |
+
+To replace a shortcut made earlier, touch and hold it and remove it, then add it again. An existing shortcut may otherwise keep its old icon.
+
+A new version of the calendar is loaded when the page is opened afresh. The shortcut has no reload button, so close it from the recent apps and open it again. This also does for any message that says to reload. A new version may take about ten minutes to arrive after it is published.
+
+For a password manager to fill in the password on an iPhone or iPad, autofill must be on for it under **Settings > General > AutoFill & Passwords**; this applies to the shortcut too. If nothing is offered there, copy the password from the password manager and paste it.
 
 ## How it works
 
@@ -246,6 +263,8 @@ Use Node.js 22.18 or later. The publishing workflow uses Node 26.
 
 A local copy uses the same encrypted file, so unlocking it changes the real sheet. Use **Guest** for trials.
 
+The icon is drawn in [icons/app-icon.svg](icons/app-icon.svg), and the browser tab has a simpler one in [public/icon.svg](public/icon.svg). After changing the first, run `node scripts/render-icons.ts`, which makes the PNG files in `public/` with an installed Chrome or Chromium.
+
 Every push to `main` runs [the Publish workflow](.github/workflows/publish.yml): check, build and deploy to GitHub Pages. It needs no secrets.
 
 | Folder | Contents |
@@ -254,6 +273,7 @@ Every push to `main` runs [the Publish workflow](.github/workflows/publish.yml):
 | `src/browser/` | Drawing, gestures and forms. |
 | `src/lock/` | Encryption and unlocking. |
 | `apps-script/` | The sheet script. |
-| `scripts/` | The `lock-connection` command. |
+| `scripts/` | The `lock-connection` command and the icon renderer. |
+| `icons/` | The master of the icon. |
 | `public/` | Files published as they are, including the encrypted connection. |
 | `tests/` | Tests. |
