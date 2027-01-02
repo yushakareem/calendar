@@ -18,6 +18,7 @@ Contents: [Using it](#using-it) · [How it works](#how-it-works) · [Security](#
 | Zoom | Scroll or pinch. Drag to move. |
 | Go deeper | In the year, tap or click a month. In the month, tap a day. |
 | Go back | Press the button at the top, such as "‹ March 2027" or "‹ 2027", or press Escape. |
+| Show or hide categories | Press the eye at the top right and switch categories off or on. **Show all** brings everything back. This changes only this tab, until reload, **Lock** or **Exit**. |
 | Change the year | Press ‹ or › beside the year in the year view. |
 | Go to the current month | Press **Today**. |
 | Add an event | Press **+**. Or, in a day, tap an empty hour, or the top of the day for an all-day event. |

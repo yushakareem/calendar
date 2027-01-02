@@ -1,3 +1,4 @@
+import { createFilterPanel } from './browser/category-filter-panel';
 import { createEntrance } from './browser/entrance';
 import { createEventDialog } from './browser/event-dialog';
 import { listenForGestures } from './browser/gestures';
@@ -11,6 +12,7 @@ import { watchWindow } from './browser/window-shape';
 import { createYearControl } from './browser/year-control';
 import { createCamera } from './core/camera';
 import { type Category, readCategories } from './core/categories';
+import { createCategoryFilter } from './core/category-filter';
 import { YEAR_RANGE } from './core/config';
 import type { CalendarDate } from './core/dates';
 import { type CalendarEvent, type EventRow, readRows } from './core/events';
@@ -49,7 +51,10 @@ let rows: EventRow[] = [];
 let categories: Category[] = [];
 /** Whether the sheet's script is older than the calendar, and has no categories. */
 let outdated = false;
+/** The events shown: those of the categories not hidden. */
 let events: CalendarEvent[] = [];
+/** Held in this tab only. */
+const filter = createCategoryFilter();
 
 const canvas = document.querySelector<HTMLCanvasElement>('#surface')!;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -100,13 +105,27 @@ function goBack(): void {
 
 const yearControl = createYearControl(YEAR_RANGE, (year) => move(() => camera.showYear(year)), goBack);
 
+const filterPanel = createFilterPanel(filter, showEvents);
+
+/** Draws the events of the categories that are to be shown. */
+function showEvents(): void {
+  events = filter.events(rows, categories);
+  filterPanel.show(categories);
+  surface.requestRedraw();
+}
+
 /** The day the open form was asked for from a day, to stay on once it is saved. */
 let formDay: CalendarDate | undefined;
 
 const dialog = createEventDialog(
   YEAR_RANGE,
   (change) => {
+    // Before the change is applied, which drops what is hidden under a name no longer listed.
+    if (change && 'categories' in change && change.renamed) filter.renamed(change.renamed.from, change.renamed.to);
+    if (change && 'saved' in change) filter.reveal(change.saved.category, categories);
     live?.apply(change);
+    // Applying says nothing when no row differs, but what is hidden may.
+    showEvents();
     if (!change || !('saved' in change)) return;
     // What was just saved should be in front of the user.
     const step = stepAfterSaving(YEAR_RANGE, place, formDay, change.saved);
@@ -140,7 +159,8 @@ function follow(step: Step): void {
 
 /** Each tap goes one level deeper; in a day it edits or adds. */
 function tap(point: Point): void {
-  if (!who || dialog.isOpen || pressedInMotion || pressedAt - dialog.closedAt < STRAY_PRESS_TIME) return;
+  const closedAt = Math.max(dialog.closedAt, filterPanel.closedAt);
+  if (!who || dialog.isOpen || filterPanel.isOpen || pressedInMotion || pressedAt - closedAt < STRAY_PRESS_TIME) return;
   const step = tapStep(scene, camera, place.level, point, { today: currentDate(), range: YEAR_RANGE });
   if (step) follow(step);
 }
@@ -158,9 +178,9 @@ listenForGestures(canvas, {
   onTap: tap,
 });
 
-// Escape goes back a level. A form takes its own.
+// Escape goes back a level. A form or the category switches take their own.
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !who || dialog.isOpen) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !who || dialog.isOpen || filterPanel.isOpen) return;
   goBack();
 });
 
@@ -184,14 +204,15 @@ let rowErrors = '[[],[]]';
 function showRows(listed: EventRow[], listedCategories: Category[]): void {
   rows = listed;
   categories = listedCategories;
+  // Every row, hidden or not, may need attention.
   const read = readRows(rows, categories);
-  events = read.events;
+  filter.prune(categories);
   const { problems } = readCategories(categories);
   const errors = JSON.stringify([read.errors, problems]);
   if (errors !== rowErrors) showRowErrors(read.errors, problems);
   rowErrors = errors;
   dialog.update();
-  surface.requestRedraw();
+  showEvents();
 }
 
 const showSync = createSyncStatus(() => live?.retry());
@@ -214,7 +235,7 @@ function enter(as: 'guest' | 'family', next: EventStore): void {
   document.querySelector('#mode-label')!.textContent = WAYS_IN[as].label;
   document.querySelector('#leave')!.textContent = WAYS_IN[as].leave;
   loaded = !family;
-  addButton.hidden = !loaded;
+  addButton.hidden = filterPanel.button.hidden = !loaded;
   entrance.hide();
   controls.hidden = mode.hidden = yearControl.element.hidden = false;
   live = createLiveRows({
@@ -227,7 +248,7 @@ function enter(as: 'guest' | 'family', next: EventStore): void {
         dialog.update();
       }
       loaded ||= state.status === 'ready';
-      addButton.hidden = !loaded;
+      addButton.hidden = filterPanel.button.hidden = !loaded;
       showSync(state);
     },
     page: family ? browserPage : undefined,
@@ -247,6 +268,9 @@ function leave(): void {
   sheet?.dispose();
   who = store = sheet = live = undefined;
   dialog.forget();
+  filter.showAll();
+  filterPanel.button.hidden = true;
+  filterPanel.close();
   controls.hidden = mode.hidden = yearControl.element.hidden = true;
   showSync();
   outdated = false;

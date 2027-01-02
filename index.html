@@ -42,6 +42,24 @@
       <span id="year-label" role="status"></span>
       <button type="button" id="year-next" aria-label="Next year">&#x203A;</button>
     </nav>
+    <button type="button" id="filter" aria-label="Show or hide categories" aria-haspopup="dialog" aria-expanded="false" title="Show or hide categories" hidden>
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2.5 12C5 7.5 8.3 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-5.8 6.5-9.5 6.5S5 16.5 2.5 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        <path class="slash" d="M4 20 20 4" stroke-width="2.4" />
+      </svg>
+      <span id="filter-count" aria-hidden="true" hidden></span>
+    </button>
+    <dialog id="filter-panel" aria-labelledby="filter-heading">
+      <div class="filter-box">
+        <h2 id="filter-heading">Show categories</h2>
+        <ul id="filter-list"></ul>
+        <div class="filter-footer">
+          <button type="button" id="filter-all">Show all</button>
+          <button type="button" id="filter-done">Done</button>
+        </div>
+      </div>
+    </dialog>
     <div id="mode" hidden>
       <span id="mode-label"></span>
       <button type="button" id="leave">Exit</button>
