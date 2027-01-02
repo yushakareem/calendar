@@ -3,8 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <link rel="icon" href="data:," />
     <title>Calendar</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- For a shortcut on a home screen, which opens without the address bar. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#eceef1" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Calendar" />
+    <!-- Dark text in the status bar, with the page below it. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #eceef1; }
       /* Fixed, so that iOS Safari has nothing to scroll or bounce. */
@@ -29,6 +38,12 @@
         min-width: 44px; height: 44px; padding: 0 16px; border: 1px solid #d0d4da; border-radius: 22px;
         background: #ffffff; color: #1f2328; font: 600 15px system-ui, -apple-system, "Segoe UI", sans-serif;
         box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); cursor: pointer; touch-action: manipulation;
+      }
+      /* The dialog stays clear of the notch and home indicator too. "body" outranks forms.css. */
+      body #event-dialog {
+        top: max(var(--visible-top, 0px), env(safe-area-inset-top));
+        bottom: max(var(--visible-bottom, 0px), env(safe-area-inset-bottom));
+        max-height: calc(min(var(--visible-height, 100dvh), 100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) - 16px);
       }
     </style>
     <link rel="stylesheet" href="/src/browser/forms.css" />
